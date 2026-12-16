@@ -49,13 +49,18 @@ service:
   # 调用方靠这个名字找到本服务，修改它会导致调用方找不到。
   name: {{.Service}}
 
-  # Port the RPC server listens on, on every network interface. When registering
-  # in Nacos this machine's IPv4 address is filled in automatically. To listen
-  # on one interface only, write "host:port" instead, e.g. "127.0.0.1:{{.Port}}".
+  # Where the RPC server listens: on this machine only, so that nobody else on
+  # your network reaches a service that runs with default passwords. Nacos on
+  # this machine gets the same address, the one the other services here dial.
+  # A bare port ({{.Port}}) listens on every network interface. When a phone or
+  # another machine has to reach the service, write that and end the line with
+  # "# devkit:lint-ignore local-loopback", or devkit lint reports it.
   #
-  # RPC 服务监听的端口（监听所有网卡）。向 Nacos 注册时会自动填入本机的 IPv4 地址。
-  # 只想监听某一块网卡时，改写成 "主机:端口"，例如 "127.0.0.1:{{.Port}}"。
-  addr: {{.Port}}
+  # RPC 服务监听的地址：只监听本机，同一网络里的别人连不上（本机的服务用的是默认密码）。
+  # 注册到本机 Nacos 的也是这个地址，本机的其他服务就用它来连。
+  # 只写端口（{{.Port}}）是监听所有网卡。手机或另一台机器要连进来时这样写，并在行尾加
+  # "# devkit:lint-ignore local-loopback"，不然 devkit lint 会报。
+  addr: "127.0.0.1:{{.Port}}"
 
 # Every environment uses Nacos, this one too: the service checks at start that
 # Nacos can be reached, registers, finds the services it calls, and reads the
@@ -432,7 +437,7 @@ auth:
 # Prometheus 指标。本机关：没人抓，两个服务还会抢端口。想看就打开，访问 http://127.0.0.1:9091/metrics。
 metrics:
   enabled: false
-  addr: 9091
+  addr: "127.0.0.1:9091"
 
 # External HTTP APIs this service calls (a sports data vendor, a payment
 # gateway): rt.Provider("<name>") in app.Setup. Timeout per attempt (default
@@ -496,7 +501,7 @@ providers: {}
 # read_timeout 是一次读等不到数据的最长时间（发了头不发体的连接）；不设 = 3 分钟。
 callbacks:
   enabled: false
-  addr: {{.CallbacksPort}}
+  addr: "127.0.0.1:{{.CallbacksPort}}"
   # max_body_bytes: 1048576   # e.g. 1 MiB
   # read_timeout: 3m
 

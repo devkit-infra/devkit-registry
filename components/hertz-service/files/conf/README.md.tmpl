@@ -56,7 +56,7 @@ service with `APP_ENV=staging`.
 ```yaml
 service:
   name: {{.Service}}          # registered name; callers use it
-  addr: {{.Port}}              # port to listen on (all interfaces); "host:port" for one interface
+  addr: {{.Port}}              # port to listen on (all interfaces), what a container needs; local.yaml: "127.0.0.1:{{.Port}}", this machine only
   advertise: "${ADVERTISE_ADDR}"  # address callers reach this instance at, "host" or "host:port":
                               # a container behind the host's address and a mapped port.
                               # Empty: the address this machine reaches Nacos from

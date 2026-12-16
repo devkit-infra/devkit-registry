@@ -1,6 +1,6 @@
 {
   "name": "hertz-service",
-  "version": "0.70.20",
+  "version": "0.70.21",
   "description": "Complete API (HTTP) service on CloudWeGo Hertz: routes generated from the Thrift IDL with hz, clients for the RPC services behind it, Nacos registration, logging with a trace_id, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit nas`.",
   "deps": [],
   "vars": [
@@ -23,7 +23,7 @@
     {
       "name": "CommonVersion",
       "description": "Version of common to require. Decided by the template for every service; cannot be set per service or project",
-      "default": "v0.82.0",
+      "default": "v0.83.0",
       "track": true
     },
     {
@@ -90,7 +90,7 @@
     {
       "name": "DevkitVersion",
       "description": "devkit version `make lint` runs (go run github.com/sezznaw/devkit@<version> lint). Decided by the template for every service",
-      "default": "v0.36.2",
+      "default": "v0.37.0",
       "track": true
     },
     {
@@ -119,7 +119,7 @@
       "if command -v hz >/dev/null 2>&1 && command -v thriftgo >/dev/null 2>&1 && command -v thrift-gen-http-swagger >/dev/null 2>&1; then make gen && go mod tidy; else echo '>> hz/thriftgo not installed. Run: make tools && make gen && go mod tidy'; fi"
     ],
     "post_update": [
-      "go get github.com/cloudwego/hertz@v0.10.6 github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.82.0 && go mod tidy"
+      "go get github.com/cloudwego/hertz@v0.10.6 github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.0 && go mod tidy"
     ]
   },
   "once": [
@@ -134,6 +134,17 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.70.21",
+      "changes": [
+        "devkit v0.37.0 and kit-common v0.83.0. conf/local.yaml of a new service listens on 127.0.0.1 only: a bare port let everybody on the same network reach a developer's services. Two lint rules: local-loopback (conf/local.yaml: service.addr, and metrics.addr / callbacks.addr when enabled, do not listen on every interface unless the line says so on purpose) and auto-time-default (a column GORM fills with the time, by autoCreateTime / autoUpdateTime or by the name CreatedAt / UpdatedAt, has no `default:<number>`: GORM takes the default first and the row is created at 0). devkit registry sign shows what changed since the last signature and asks; it does not run without a terminal. mysqlx.Tx (a transaction that runs again after a deadlock) is in kitex-service 0.78.20. Run devkit update."
+      ],
+      "action": [
+        "In conf/local.yaml write the loopback address (devkit lint asks for it now, rule local-loopback); the same for metrics.addr and callbacks.addr where they are enabled:\nservice:\n  addr: \"127.0.0.1:<port>\"\nLeave dev, uat and prod alone: in a container the service has to listen on every interface. Other local services, Nacos on this machine and containers of Docker Desktop (host.docker.internal) still reach it.",
+        "If devkit lint reports auto-time-default: remove `default:0` from the tag of that column (rt.AutoMigrate alters the column), or write `autoCreateTime:false` / `autoUpdateTime:false` when the code sets the time itself.",
+        "Whoever holds the registry signing key: put a passphrase on it, once, in a terminal: devkit registry passwd"
+      ]
+    },
     {
       "version": "0.70.20",
       "changes": [

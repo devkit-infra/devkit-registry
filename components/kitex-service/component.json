@@ -1,6 +1,6 @@
 {
   "name": "kitex-service",
-  "version": "0.78.19",
+  "version": "0.78.20",
   "description": "Complete Kitex (Thrift) service project: Nacos registration, logging, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit ngs`.",
   "deps": [],
   "vars": [
@@ -23,7 +23,7 @@
     {
       "name": "CommonVersion",
       "description": "Version of common to require. Decided by the template for every service; cannot be set per service or project",
-      "default": "v0.82.0",
+      "default": "v0.83.0",
       "track": true
     },
     {
@@ -82,7 +82,7 @@
     {
       "name": "DevkitVersion",
       "description": "devkit version `make lint` runs (go run github.com/sezznaw/devkit@<version> lint). Decided by the template for every service",
-      "default": "v0.36.2",
+      "default": "v0.37.0",
       "track": true
     },
     {
@@ -111,7 +111,7 @@
       "if command -v kitex >/dev/null 2>&1 && command -v thriftgo >/dev/null 2>&1; then make gen && go mod tidy; else echo '>> kitex/thriftgo not installed. Run: make tools && make gen && go mod tidy'; fi"
     ],
     "post_update": [
-      "go get github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.82.0 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/sezznaw/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else go mod tidy; fi"
+      "go get github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.0 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/sezznaw/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else go mod tidy; fi"
     ]
   },
   "once": [
@@ -126,6 +126,18 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.78.20",
+      "changes": [
+        "devkit v0.37.0 and kit-common v0.83.0. conf/local.yaml of a new service listens on 127.0.0.1 only: a bare port let everybody on the same network reach a developer's services. Two lint rules: local-loopback (conf/local.yaml: service.addr, and metrics.addr / callbacks.addr when enabled, do not listen on every interface unless the line says so on purpose) and auto-time-default (a column GORM fills with the time, by autoCreateTime / autoUpdateTime or by the name CreatedAt / UpdatedAt, has no `default:<number>`: GORM takes the default first and the row is created at 0). devkit registry sign shows what changed since the last signature and asks; it does not run without a terminal. mysqlx.Tx(ctx, r.db, func(tx *gorm.DB) error {...}) is db.Transaction that runs the whole transaction again after a deadlock (1213), three times at most. Run devkit update."
+      ],
+      "action": [
+        "In conf/local.yaml write the loopback address (devkit lint asks for it now, rule local-loopback); the same for metrics.addr and callbacks.addr where they are enabled:\nservice:\n  addr: \"127.0.0.1:<port>\"\nLeave dev, uat and prod alone: in a container the service has to listen on every interface. Other local services, Nacos on this machine and containers of Docker Desktop (host.docker.internal) still reach it.",
+        "If devkit lint reports auto-time-default: remove `default:0` from the tag of that column (rt.AutoMigrate alters the column), or write `autoCreateTime:false` / `autoUpdateTime:false` when the code sets the time itself.",
+        "Whoever holds the registry signing key: put a passphrase on it, once, in a terminal: devkit registry passwd",
+        "Optional: replace a deadlock retry of your own with mysqlx.Tx. The function may run more than once: only tx inside, outer variables assigned anew, the database error returned as it is or wrapped with %w."
+      ]
+    },
     {
       "version": "0.78.19",
       "changes": [
