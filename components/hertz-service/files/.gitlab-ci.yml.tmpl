@@ -68,4 +68,6 @@ test:
     - make lint
     # -race: a data race only shows under the race detector (a test fake written by a handler goroutine, a shared breaker)
     - make test TESTFLAGS="-count=1 -race"
+    # Known vulnerabilities the code can reach, in its dependencies and in the standard library.
+    - make vuln
 {{- end}}

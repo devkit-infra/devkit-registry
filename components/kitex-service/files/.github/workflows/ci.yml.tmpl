@@ -33,9 +33,12 @@ jobs:
             git -C .idl fetch -q --depth 1 origin "$SHA" || { echo "IDL commit $SHA from idl.lock is not on the server: push the idl repository first"; exit 1; }
             git -C .idl checkout -q "$SHA"
           fi
+      # The newest patch release of the team's Go, not the go.mod minimum: go-version-file would install
+      # {{.GoVersion}}.0 exactly, and patch releases are security fixes of the standard library.
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: "{{.GoVersion}}"
+          check-latest: true
 {{- if .GoPrivate}}
       - name: git auth for private modules
         run: git config --global url."https://x-access-token:${{"{{"}} secrets.ORG_READ_TOKEN {{"}}"}}@github.com/".insteadOf "https://github.com/"
@@ -45,5 +48,7 @@ jobs:
       - run: go mod tidy
       - run: make lint
       - run: make test TESTFLAGS=-race
+      # Known vulnerabilities the code can reach, in its dependencies and in the standard library.
+      - run: make vuln
       - run: make build
 {{- end}}

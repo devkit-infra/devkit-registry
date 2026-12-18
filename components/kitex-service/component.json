@@ -1,6 +1,6 @@
 {
   "name": "kitex-service",
-  "version": "0.78.20",
+  "version": "0.78.21",
   "description": "Complete Kitex (Thrift) service project: Nacos registration, logging, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit ngs`.",
   "deps": [],
   "vars": [
@@ -23,7 +23,7 @@
     {
       "name": "CommonVersion",
       "description": "Version of common to require. Decided by the template for every service; cannot be set per service or project",
-      "default": "v0.83.0",
+      "default": "v0.83.1",
       "track": true
     },
     {
@@ -82,7 +82,7 @@
     {
       "name": "DevkitVersion",
       "description": "devkit version `make lint` runs (go run github.com/sezznaw/devkit@<version> lint). Decided by the template for every service",
-      "default": "v0.37.0",
+      "default": "v0.38.0",
       "track": true
     },
     {
@@ -111,7 +111,7 @@
       "if command -v kitex >/dev/null 2>&1 && command -v thriftgo >/dev/null 2>&1; then make gen && go mod tidy; else echo '>> kitex/thriftgo not installed. Run: make tools && make gen && go mod tidy'; fi"
     ],
     "post_update": [
-      "go get github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.0 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/sezznaw/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else go mod tidy; fi"
+      "go get github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.1 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/sezznaw/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else go mod tidy; fi"
     ]
   },
   "once": [
@@ -126,6 +126,16 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.78.21",
+      "changes": [
+        "devkit v0.38.0 and kit-common v0.83.1. kit-common raises five dependencies that had known vulnerabilities (golang.org/x/net, andybalholm/brotli, klauspost/compress, jackc/pgx, ClickHouse/ch-go with clickhouse-go), and go-redis to v9.24.1, golang-jwt to v5.4.0. New: make vuln lists the known vulnerabilities the service's code can reach, in its dependencies and in the standard library (govulncheck; it needs the network), and CI runs it. The GitHub workflow now builds with the newest patch release of the team's Go; it used to install the go.mod minimum (x.y.0) exactly. devkit doctor says when the Go on a machine is behind the newest patch release of its version. Run devkit update."
+      ],
+      "action": [
+        "Run it once: make vuln\nA finding in the standard library means the Go on this machine is behind its newest patch release; devkit doctor names it and the command (go env -w GOTOOLCHAIN=go<newest>). A finding in a dependency: go get <module>@<the fixed version> && go mod tidy.",
+        "If the service's go.mod pins ClickHouse/ch-go by hand, raise github.com/ClickHouse/clickhouse-go/v2 with it (v2.32.0 for ch-go v0.65.0): the older one does not compile against the newer ch-go."
+      ]
+    },
     {
       "version": "0.78.20",
       "changes": [

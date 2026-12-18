@@ -15,7 +15,7 @@ THRIFTGO_VERSION := {{.ThriftgoVersion}}
 VALIDATOR_VERSION := {{.ValidatorVersion}}
 DEVKIT_VERSION   := {{.DevkitVersion}}
 
-.PHONY: tools check-tools gen build run job jobs verify dlq test lint docker clean
+.PHONY: tools check-tools gen build run job jobs verify dlq test lint vuln docker clean
 
 ## tools: install the code generators (once per machine)
 tools:
@@ -116,6 +116,13 @@ test:
 lint:
 	GOWORK=off go vet -mod=mod ./...
 	go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lint --idl $(IDL_DIR)
+
+## vuln: the known vulnerabilities this service's code can reach, in its dependencies and in the standard library
+## (govulncheck; it needs the network, which is why it is not part of make lint; CI runs it). A finding in a dependency:
+## go get <module>@<the fixed version> && go mod tidy. A finding in the standard library: the Go on this machine is behind
+## the newest patch release of its version, and devkit doctor names the command. GOWORK=off for the reason given at lint.
+vuln:
+	GOWORK=off go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 docker:
 	docker build -t $(SERVICE):$$(git rev-parse --short HEAD) .

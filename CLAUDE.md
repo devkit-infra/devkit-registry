@@ -163,6 +163,21 @@ version, and nobody can choose otherwise. The template is the single source:
   moves existing services; the Makefile's `check-tools` stops `make gen` when
   the installed generators are not the team's versions.
 
+## Known vulnerabilities and the Go patch level (kitex-service 0.78.21 / hertz-service 0.70.22)
+
+- `make vuln` (managed Makefile) runs `govulncheck` with `GOWORK=off`, and both CI files run it after
+  the tests. It is deliberately **not** part of `make lint`: the owner decided (2026-12-18) that lint
+  and the pre-push hook stay fast and work offline, and that a newly published advisory must not stop
+  every push of everybody at once. Do not fold it into lint.
+- The GitHub workflow installs `go-version: "{{.GoVersion}}"` with `check-latest: true`. Before, it
+  used `go-version-file: go.mod`, which for `go 1.26.0` installs exactly 1.26.0: CI built and tested
+  with a standard library many patch releases old, and `make vuln` would have reported nothing but
+  that. The GitLab file uses the image `golang:{{.GoVersion}}`, which is the newest patch already.
+- `govulncheck@latest` is not pinned: the tool and its database are only useful current.
+- A finding in a dependency that comes with kit-common is fixed in devkit-common (its CI has the
+  same check) and reaches services with the next template version; a service may raise the module
+  in its own go.mod in the meantime.
+
 ## Framework files versus service files
 
 The owner's rule: the framework is maintained centrally through devkit, so
