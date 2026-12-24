@@ -77,9 +77,12 @@ with the templates of the working tree: install devkit as the README says, `devk
 `devkit nas gateway` with nothing configured, then for both services make gen, build, vet, make
 lint, make test, `devkit update --check`, the pipeline on a fresh clone (what the generated CI
 files run, with `CI=true` and the IDL at the commit of idl.lock), and a second route added to the
-gateway's IDL. HOME (and with it GOPATH and `~/.devkit`) is a temporary directory; only Go's module
-and build caches are shared with the machine. Its header lists what it does not check (starting a
-service, a second RPC method, make vuln).
+gateway's IDL, and both services started with the conf they were generated with and stopped
+again. HOME (and with it GOPATH and `~/.devkit`) is a temporary directory; only Go's module
+and build caches are shared with the machine. Its header lists what it does not check
+(registration in a real Nacos, a second RPC method, make vuln). The gateway is started only when
+`E2E_REDIS_ADDR=host:port` names a Redis, a throwaway one (`docker run --rm -d -p
+127.0.0.1:6399:6379 valkey/valkey:8`); CI has a `valkey` service for it.
 
 It starts on a machine without any generator on purpose. Until 2026-12-24 the check before a tag
 was a person running `devkit ngs` on a machine that had run `make tools` long ago, and from the day
@@ -129,6 +132,12 @@ common module do you need the file-based module proxy described in
   `hertzx.Run`; before that, `--list-jobs`, `--job` and `--verify` as in the RPC template. The configuration is `kitexx.Config`
   (`hertzx.Config` is an alias), so `conf/*` are the RPC template's with HTTP wording; keep the
   two sets in step when a setting is added.
+- A gateway is generated with `auth.enabled: true` and, because the login check reads the
+  sessions from Redis, with `redis.enabled: true` (local: 127.0.0.1:6379, static; dev, uat, prod:
+  `source: platform`). Until 0.70.24 Redis was off in the generated conf, the two settings
+  contradicted each other, and a new gateway refused to start (`authx: the verifier needs Redis`)
+  until somebody switched it on by hand, as every gateway in use had. Keep the two in step; e2e.sh
+  starts the generated gateway and calls it.
 - Both templates must pin the same `CommonVersion`, `KitexVersion`, `ThriftgoVersion`, `GoVersion`
   (a project has one `kit-common/` and one set of generators); `scripts/check.py` fails otherwise, and
   also checks `HertzVersion` against the pinned common's go.mod and the `post_update` literal.
@@ -268,6 +277,8 @@ Markdown is never bilingual in one file: `conf/README.md` (English) and `conf/RE
 
 ## Gotchas
 
+- No project's name in a template, comments included: the examples say `shop` (the README's
+  project). Until 0.78.23 / 0.70.24 the commented S3 buckets and namespaces were sportsbook's.
 - Templates run with `missingkey=error`: an undefined `{{.Foo}}` breaks the
   install. Built-ins are `Module`, `Project`, `ComponentName`,
   `ComponentVersion` plus the component's declared `vars`.

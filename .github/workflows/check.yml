@@ -44,6 +44,15 @@ jobs:
   # the module proxy serves that day.
   e2e:
     runs-on: ubuntu-latest
+    # The generated gateway checks logins against a Redis and does not start without one.
+    services:
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       # The team's Go, installed the way the generated CI files install it.
@@ -64,3 +73,5 @@ jobs:
           key: e2e-go${{ steps.go.outputs.version }}-${{ hashFiles('components/*/component.json') }}
           restore-keys: e2e-go${{ steps.go.outputs.version }}-
       - run: scripts/e2e.sh
+        env:
+          E2E_REDIS_ADDR: 127.0.0.1:6379

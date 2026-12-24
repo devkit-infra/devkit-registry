@@ -16,14 +16,15 @@
 #   5. the day after: a route added to the gateway's IDL gets its function appended to the handler
 #      the template created (by hz, which never touches the rest of that file), and with that
 #      function written out the service compiles, lints and passes its tests again;
-#   6. the RPC service starts with the configuration it was generated with (on a free port and
-#      with registry_disabled, the switch its conf has for running without a Nacos) and stops
-#      cleanly on SIGTERM.
+#   6. both services start with the configuration they were generated with (on a free port and
+#      with registry_disabled, the switch their conf has for running without a Nacos) and stop
+#      cleanly on SIGTERM; the gateway answers /ping, the route added in 5 and /docs. The gateway
+#      checks logins against a Redis and does not start without one, so its part runs when
+#      E2E_REDIS_ADDR names one (host:port, a throwaway one: rate-limit counters are written to
+#      it); CI has one, and without it the script says that it skipped this.
 #
-# Not checked: registration in a real Nacos, starting the gateway (as generated its conf has
-# auth on and Redis off, and it refuses to start: a Redis has to be configured first), the Docker
-# image (test_dockerfile.sh), a second method on the RPC service, make vuln (a new advisory must
-# not turn this red).
+# Not checked: registration in a real Nacos, the Docker image (test_dockerfile.sh), a second
+# method on the RPC service, make vuln (a new advisory must not turn this red).
 #
 # Nothing of the machine it runs on is used or changed, Go's module and build caches excepted:
 # HOME (and with it GOPATH, every generator and ~/.devkit) and the project live in a temporary
@@ -31,6 +32,7 @@
 #
 #   scripts/e2e.sh                          the released devkit, installed by install.sh
 #   DEVKIT=/path/to/devkit scripts/e2e.sh   another binary, e.g. a build that is not released yet
+#   E2E_REDIS_ADDR=127.0.0.1:6399 scripts/e2e.sh   start the gateway too, against this Redis
 #   KEEP=1 scripts/e2e.sh                   leave the directory behind for a look
 #
 # Needs git, go, make, curl and python3, and the network (GitHub and the Go module proxy).
@@ -208,36 +210,65 @@ step "gateway: go build ./... && go vet ./... with the new route written out" "$
 step "gateway: make lint" "$shop/gateway" "make lint"
 step "gateway: make test" "$shop/gateway" "make test"
 
-# 6. It starts, and stops when told to.
-port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-python3 - "$shop/order/conf/local.yaml" "$port" <<'PY'
+# 6. They start, and stop when told to.
+# start <service> [<VAR=value for its environment>]: runs bin/<service> with its conf/local.yaml,
+# in which only two lines change: registry_disabled and the port. Leaves $port and $pid set.
+start() {
+  local svc=$1 extra=${2:-}
+  port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 - "$shop/$svc/conf/local.yaml" "$port" <<'PY'
 import re, sys
 path, port = sys.argv[1], sys.argv[2]
 src = open(path, encoding="utf-8").read()
 new, a = re.subn(r"(?m)^registry_disabled: false$", "registry_disabled: true", src)
 new, b = re.subn(r'(?m)^  addr: "127\.0\.0\.1:\d+"$', '  addr: "127.0.0.1:%s"' % port, new, count=1)
-assert a == 1 and b == 1, "conf/local.yaml of the RPC template has no `registry_disabled: false` or no `addr: \"127.0.0.1:<port>\"` under service: any more"
+assert a == 1 and b == 1, "conf/local.yaml has no `registry_disabled: false` or no `addr: \"127.0.0.1:<port>\"` under service: any more"
 open(path, "w", encoding="utf-8").write(new)
 PY
-step "order: make build" "$shop/order" "make build"
-(cd "$shop/order" && exec ./bin/order) > "$work/order.log" 2>&1 &
-pid=$!
-up=""
-for _ in $(seq 1 120); do
-  kill -0 "$pid" 2>/dev/null || break
-  if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(s.connect_ex(('127.0.0.1', $port)))" 2>/dev/null; then up=1; break; fi
-  sleep 0.25
-done
-if [ -z "$up" ]; then
-  kill "$pid" 2>/dev/null || true; pid=""
-  echo "  FAIL  order does not start with the conf it was generated with (registry_disabled: true, port $port):"
-  sed 's/^/        /' "$work/order.log" | tail -40
-  exit 1
-fi
-kill -TERM "$pid"
-code=0; wait "$pid" || code=$?
-pid=""
-[ "$code" -eq 0 ] || { sed 's/^/        /' "$work/order.log" | tail -40; fail "order was listening and exited with $code on SIGTERM; a clean stop is 0"; }
+  step "$svc: make build" "$shop/$svc" "make build"
+  (cd "$shop/$svc" && exec env $extra ./bin/"$svc") > "$work/$svc.log" 2>&1 &
+  pid=$!
+  local up="" _
+  for _ in $(seq 1 120); do
+    kill -0 "$pid" 2>/dev/null || break
+    if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(s.connect_ex(('127.0.0.1', $port)))" 2>/dev/null; then up=1; break; fi
+    sleep 0.25
+  done
+  if [ -z "$up" ]; then
+    kill "$pid" 2>/dev/null || true; pid=""
+    echo "  FAIL  $svc does not start with the conf it was generated with (registry_disabled: true, port $port):"
+    sed 's/^/        /' "$work/$svc.log" | tail -40
+    exit 1
+  fi
+}
+stop() { # stop <service>: SIGTERM, and the exit status of a clean stop
+  local svc=$1 code=0
+  kill -TERM "$pid"
+  wait "$pid" || code=$?
+  pid=""
+  [ "$code" -eq 0 ] || { sed 's/^/        /' "$work/$svc.log" | tail -40; fail "$svc was listening and exited with $code on SIGTERM; a clean stop is 0"; }
+}
+get() { # get <path> <text the body must contain>: an HTTP 200 from the gateway with that text
+  local body
+  body=$(curl -fsS --max-time 10 "http://127.0.0.1:$port$1") || { sed 's/^/        /' "$work/gateway.log" | tail -30; fail "gateway: GET $1 did not answer 200"; }
+  case "$body" in *"$2"*) ;; *) fail "gateway: GET $1 answered without \"$2\": $body" ;; esac
+}
+
+start order
+stop order
 echo "  ok    order: starts with its generated conf (no Nacos, port $port) and stops cleanly on SIGTERM"
 
-echo "ok: on a new machine devkit creates an RPC service and an API service that generate, compile, lint, test and pass their pipeline; the gateway takes a second route; the RPC service starts and stops"
+if [ -n "${E2E_REDIS_ADDR:-}" ]; then
+  start gateway "REDIS_ADDR=$E2E_REDIS_ADDR"
+  get "/ping?message=hi" '"message":"pong: hi"'
+  get "/v1/system/version" '"version":"e2e"'
+  get "/docs" "<html"
+  stop gateway
+  echo "  ok    gateway: starts with its generated conf (Redis at $E2E_REDIS_ADDR, port $port), answers /ping, the new route and /docs, stops cleanly"
+  gateway="it starts, answers and stops"
+else
+  echo "  skip  gateway: not started, it needs a Redis for its login check (E2E_REDIS_ADDR=host:port)"
+  gateway="NOT started (no E2E_REDIS_ADDR)"
+fi
+
+echo "ok: on a new machine devkit creates an RPC service and an API service that generate, compile, lint, test and pass their pipeline; the gateway takes a second route; the RPC service starts and stops; the gateway: $gateway"
