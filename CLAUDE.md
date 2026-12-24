@@ -53,11 +53,36 @@ upgrade test, and clean up with `git stash`/a scratch copy, never with
 ## Testing a template before tagging
 
 ```sh
+scripts/e2e.sh                            # what CI's e2e job runs; about three minutes with warm Go caches
+DEVKIT=../devkit/bin/devkit scripts/e2e.sh   # with a devkit that is not released yet
+KEEP=1 scripts/e2e.sh                     # leave the generated project behind for a look
+scripts/test_dockerfile.sh                # the image of both templates (needs docker)
+```
+
+`scripts/e2e.sh` is a new employee's first days on a machine that has git and Go and nothing else,
+with the templates of the working tree: install devkit as the README says, `devkit ngs order` and
+`devkit nas gateway` with nothing configured, then for both services make gen, build, vet, make
+lint, make test, `devkit update --check`, the pipeline on a fresh clone (what the generated CI
+files run, with `CI=true` and the IDL at the commit of idl.lock), and a second route added to the
+gateway's IDL. HOME (and with it GOPATH and `~/.devkit`) is a temporary directory; only Go's module
+and build caches are shared with the machine. Its header lists what it does not check (starting a
+service, a second RPC method, make vuln).
+
+It starts on a machine without any generator on purpose. Until 2026-12-24 the check before a tag
+was a person running `devkit ngs` on a machine that had run `make tools` long ago, and from the day
+the templates began to need a thriftgo plugin (hertz-service 0.15.0, kitex-service 0.34.0, October
+7th and 8th) `devkit ngs` failed on a new machine and `devkit nas` reported a service it had not
+generated: devkit installs kitex, thriftgo and hz, the plugins come from `make tools`, and nothing
+ran `make tools` for a new service. The `post_install` hook does now (`make tools && make gen &&
+go mod tidy`). What a template needs is the template's to say, in its `tools` target; `make gen`'s
+`check-tools` names a missing plugin with "Run: make tools".
+
+To try one step by hand, the old recipe still works:
+
+```sh
 export DEVKIT_REGISTRY_DIR=$PWD          # devkit reads the working tree, ignores tags
 export HOME=$(mktemp -d)                 # keep your real ~/.devkit untouched
-mkdir /tmp/proj && cd /tmp/proj
-printf 'module_prefix: "github.com/sezznaw"\nidl_repo: "/path/to/a/local/idl/git/repo"\n' > devkit.yaml
-devkit ngs order && cd order && go build ./... && go vet ./...
+mkdir /tmp/proj && cd /tmp/proj && devkit ngs order
 ```
 
 `devkit-common` is public, so `go mod tidy` in the generated service resolves
@@ -85,20 +110,23 @@ common module do you need the file-based module proxy described in
 - A Hertz handler imports `github.com/cloudwego/hertz/pkg/app`, so the service's own `app` package
   cannot be used from handlers. What handlers need (RPC clients, Redis) lives in package `deps`
   (`deps/deps.go`, a `once` file); `app.Setup(cfg, h)` creates it. Do not move it back into `app`.
-- `main.go`: `config.LoadDefault` -> `hertzx.New` -> `app.Setup(&cfg, h)` ->
-  `router.GeneratedRegister(h)` -> `hertzx.Run`. The configuration is `kitexx.Config`
+- `main.go`: `config.LoadDefault` -> `kitexx.NewRuntime` -> `hertzx.New(rt)` -> `hertzx.SetSpec`
+  (the OpenAPI document `make gen` embeds) -> `hertzx.RequireLogin` when `auth.enabled` ->
+  `app.Setup(&cfg, rt, h)` -> `router.GeneratedRegister(h)` -> `hertzx.ServeDocs` ->
+  `hertzx.Run`; before that, `--list-jobs`, `--job` and `--verify` as in the RPC template. The configuration is `kitexx.Config`
   (`hertzx.Config` is an alias), so `conf/*` are the RPC template's with HTTP wording; keep the
   two sets in step when a setting is added.
 - Both templates must pin the same `CommonVersion`, `KitexVersion`, `ThriftgoVersion`, `GoVersion`
-  (a project has one `common/` and one set of generators); `scripts/check.py` fails otherwise, and
+  (a project has one `kit-common/` and one set of generators); `scripts/check.py` fails otherwise, and
   also checks `HertzVersion` against the pinned common's go.mod and the `post_update` literal.
   A common release therefore means a new version of BOTH templates.
 
 ## kitex-service specifics
 
 - `Module` is passed by ngs with `--set` semantics (there is no go.mod to read
-  yet). `go.mod`, `idl.mk`, `conf/*`, `handler/*`, `README.md` are `once` files: created,
-  then owned by the developer. Infra files (Makefile,
+  yet). `go.mod`, `idl.mk`, `app/*`, `conf/*.yaml`, `handler/*`, `repo/*`, `README.md` are `once`
+  files: created, then owned by the developer (`idl.lock` and `idl.deps` are in the list too:
+  `make gen` writes them and `devkit update` must leave them alone). Infra files (Makefile,
   the CI files, Dockerfile, `cmd/<svc>/main.go`) stay managed so
   they can be upgraded with `devkit update`.
 - User data never lives in a managed file. The list of IDLs to generate is in
@@ -116,7 +144,8 @@ common module do you need the file-based module proxy described in
   falls back to `<repository_owner>/idl` and the GitLab file to
   `${CI_PROJECT_NAMESPACE}/idl`. The GitLab pipeline clones IDL with
   `CI_JOB_TOKEN`, which the IDL project must allow (job token permissions).
-  It has not been run on a real GitLab yet.
+  It runs for real in the projects: sportsbook's shared pipeline includes the
+  generated file for its build and test stages and adds package and deploy.
 - `main.go` imports `kitex_gen/...`, so the service only compiles after
   `make gen`; the post_install hook runs it (ngs installs kitex/thriftgo first).
 - Kitex package naming used in templates: namespace `{{.Service | snake}}`,
@@ -135,7 +164,7 @@ common module do you need the file-based module proxy described in
   older than 0.1.8, `{{.CommonVersion}}` still resolves to the value stored at
   creation and would re-pin existing services to the old one.
 - Defaults `CommonModule`/`CommonVersion`/`KitexVersion` must stay in sync
-  with `../common` (module `github.com/sezznaw/devkit-common`, its go.mod
+  with `../devkit-common` (module `github.com/sezznaw/devkit-common`, its go.mod
   kitex version and latest tag). Releasing a new common version therefore
   means a new `kitex-service` version here too. `IdlRepo` and
   `GoPrivate` are filled by ngs from the project's devkit.yaml; the CI
@@ -146,7 +175,9 @@ common module do you need the file-based module proxy described in
 The owner's rule: every service uses the same Kitex, thriftgo and common
 version, and nobody can choose otherwise. The template is the single source:
 
-- `KitexVersion`, `ThriftgoVersion`, `CommonVersion`, `CommonModule` are
+- `GoVersion`, `KitexVersion`, `ThriftgoVersion`, `CommonVersion`, `CommonModule`,
+  `DevkitVersion`, the plugins' `ValidatorVersion` / `SwaggerGenVersion`, and in the API template
+  `HertzVersion` and `HzVersion` are
   `"track": true`. devkit (>= 0.1.9) always renders them from the newest
   template, on creation and on update, and refuses `--set` / `devkit.yaml`
   `vars:` for them. Do not add an escape hatch.
@@ -188,11 +219,13 @@ and `OnShutdown` in `main.go`) and was fixed the same way both times: move the
 service's part into a `once` file that the managed file calls or includes.
 
 - Managed (framework): `cmd/<svc>/main.go`, `Makefile`, CI files,
-  `Dockerfile`, `.gitignore`, `conf/README.md`. Never tell anyone to edit these.
-- `once` (service): `app/*`, `handler/*`, `conf/*.yaml`, `idl.mk`, `go.mod`,
-  `README.md`.
-- `main.go` only sequences the start-up and calls `app.Setup(&cfg)` and
-  `app.ServerOptions(&cfg)`. When a service needs a new kind of hook, add a
+  `Dockerfile`, `.dockerignore`, `.gitignore`, `conf/README.md` and `conf/README.zh-CN.md`, and in
+  an API service `.hz`. Never tell anyone to edit these.
+- `once` (service): `app/*`, `handler/*`, `repo/*` (RPC) or `deps/*` (API), `conf/*.yaml`,
+  `idl.mk`, `go.mod`, `README.md`.
+- `main.go` only sequences the start-up and calls into `app`: `app.Setup(&cfg, rt)` and
+  `app.ServerOptions(&cfg)` (`app.Setup(&cfg, rt, h)` in an API service), `app.Jobs(rt)` for the
+  scheduled jobs and `app.Checks(&cfg, rt)` for `--verify`. When a service needs a new kind of hook, add a
   function to the `app/app.go` template and call it from `main.go`; do not
   document "edit main.go". Existing services get new `app` functions only if
   `main.go` tolerates their absence, so a new required hook is a breaking

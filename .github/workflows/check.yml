@@ -31,3 +31,36 @@ jobs:
         with:
           go-version: stable
       - run: scripts/test_dockerfile.sh
+
+  # A new employee's first days, on a machine that has git and Go and nothing
+  # else: install devkit the way the README says, create an RPC service and an
+  # API service from the templates of this commit, and take both through build,
+  # lint, tests and their pipeline (scripts/e2e.sh lists what is checked).
+  # Nothing else compiles what the templates generate. Until 2026-12-24 a person
+  # did, before tagging, on a machine that had every tool, and so nobody saw
+  # that devkit ngs failed and devkit nas generated nothing on a machine without
+  # the thriftgo plugins, from the day the templates began to need them
+  # (2026-10-07). Daily as well: it runs with the released devkit and with what
+  # the module proxy serves that day.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The team's Go, installed the way the generated CI files install it.
+      - id: go
+        run: |
+          echo "version=$(python3 -c "import json; print(next(v['default'] for v in json.load(open('components/kitex-service/component.json'))['vars'] if v['name'] == 'GoVersion'))")" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+          cache: false
+      # e2e.sh gives the run a HOME of its own but keeps Go's two caches, these.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: e2e-go${{ steps.go.outputs.version }}-${{ hashFiles('components/*/component.json') }}
+          restore-keys: e2e-go${{ steps.go.outputs.version }}-
+      - run: scripts/e2e.sh

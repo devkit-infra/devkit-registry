@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# A new employee's first days, on a machine that has git and Go and nothing else: install devkit
+# the way the README says, create an RPC service and an API service in an empty directory, and
+# take both to a green pipeline. The templates of this working tree are the ones used. CI runs it
+# on every push and once a day; run it before tagging a template version.
+#
+# What it checks, in the order a developer meets it:
+#   1. the installer, `devkit ngs` and `devkit nas` succeed where none of the code generators is
+#      installed, and each leaves a service that is generated, compiles and is committed;
+#   2. the tools devkit installed are on PATH in the next shell (~/.devkit/env);
+#   3. once the IDL has a server: make gen, go build, go vet, make lint and make test pass in both
+#      services, and `devkit update --check` finds them up to date, with nothing changed locally;
+#   4. the pipeline: a fresh clone of each service, with the IDL at the commit idl.lock names,
+#      passes what the generated CI files run (make tools, make gen, go mod tidy, make lint,
+#      make test with -race, make build) and no committed file changes on the way;
+#   5. the day after: a route added to the gateway's IDL gets its function appended to the handler
+#      the template created (by hz, which never touches the rest of that file), and with that
+#      function written out the service compiles, lints and passes its tests again;
+#   6. the RPC service starts with the configuration it was generated with (on a free port and
+#      with registry_disabled, the switch its conf has for running without a Nacos) and stops
+#      cleanly on SIGTERM.
+#
+# Not checked: registration in a real Nacos, starting the gateway (as generated its conf has
+# auth on and Redis off, and it refuses to start: a Redis has to be configured first), the Docker
+# image (test_dockerfile.sh), a second method on the RPC service, make vuln (a new advisory must
+# not turn this red).
+#
+# Nothing of the machine it runs on is used or changed, Go's module and build caches excepted:
+# HOME (and with it GOPATH, every generator and ~/.devkit) and the project live in a temporary
+# directory.
+#
+#   scripts/e2e.sh                          the released devkit, installed by install.sh
+#   DEVKIT=/path/to/devkit scripts/e2e.sh   another binary, e.g. a build that is not released yet
+#   KEEP=1 scripts/e2e.sh                   leave the directory behind for a look
+#
+# Needs git, go, make, curl and python3, and the network (GitHub and the Go module proxy).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+installer=https://raw.githubusercontent.com/sezznaw/devkit/main/install.sh
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+for t in git go make curl python3; do command -v "$t" >/dev/null 2>&1 || fail "$t is needed to run this test"; done
+devkit_given=""
+if [ -n "${DEVKIT:-}" ]; then
+  [ -x "$DEVKIT" ] || fail "DEVKIT=$DEVKIT is not an executable"
+  devkit_given=$(cd "$(dirname "$DEVKIT")" && pwd)/$(basename "$DEVKIT")
+fi
+
+work=$(mktemp -d)
+pid=""
+cleanup() {
+  [ -z "$pid" ] || kill "$pid" 2>/dev/null || true # a service step 6 started and did not get to stop
+  if [ -n "${KEEP:-}" ]; then echo "kept: $work"; return; fi
+  chmod -R u+w "$work" 2>/dev/null || true # devkit lock made files read-only
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# What Go was told on this machine has to hold under another HOME as well: which toolchain, where
+# modules come from, and the two caches (a cold run downloads and compiles for many minutes).
+go_dir=$(dirname "$(command -v go)")
+export GOTOOLCHAIN="${GOTOOLCHAIN:-$(go env GOTOOLCHAIN)}"
+GOPROXY=$(go env GOPROXY) GOSUMDB=$(go env GOSUMDB) GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
+export GOPROXY GOSUMDB GOMODCACHE GOCACHE
+
+# The new machine. Neither CI nor GOFLAGS of the caller: a pipeline's `CI=true` makes `make gen`
+# leave idl.lock alone, which is right in a pipeline and wrong on the developer's machine this is.
+export HOME="$work/home"
+export PATH="$work/bin:$go_dir:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+unset CI GOFLAGS GOBIN GOPATH ZDOTDIR
+export DEVKIT_PLAIN=1 DEVKIT_REGISTRY_DIR="$root"
+export MYSQL_TEST_DSN_ROOT="" # the generated tests need no database; none of this machine's is touched
+mkdir -p "$HOME" "$work/bin" "$work/shop"
+for t in devkit kitex thriftgo hz thrift-gen-validator thrift-gen-http-swagger; do
+  if command -v "$t" >/dev/null 2>&1; then
+    fail "$t is on PATH ($(command -v "$t")); the test has to start without it, or it cannot tell whether a new machine gets it"
+  fi
+done
+
+log="$work/step.log"
+# step <what> <directory> <shell command>: one line when it works, the output when it does not.
+step() {
+  local what=$1 dir=$2 cmd=$3 start=$SECONDS code=0
+  (cd "$dir" && bash -o pipefail -c "$cmd") > "$log" 2>&1 || code=$?
+  if [ "$code" -ne 0 ]; then
+    echo "  FAIL  $what"
+    echo "        in ${dir#"$work"/}: $cmd   (exit $code)"
+    grep -v '^ *go: downloading ' "$log" | tail -80 | sed 's/^/        /'
+    exit 1
+  fi
+  printf '  ok    %-74s %4ss\n' "$what" $((SECONDS - start))
+}
+commit() { git -C "$1" -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m "$2"; }
+clean() { [ -z "$(git -C "$1" status --porcelain)" ] || fail "$2:"$'\n'"$(git -C "$1" status --short)"; }
+
+echo "== a new machine: git, go ($(go env GOVERSION)), no generator; the templates of $root"
+
+# 1. Install, and create the two services with nothing configured.
+if [ -n "$devkit_given" ]; then
+  cp "$devkit_given" "$work/bin/devkit"
+else
+  step "install devkit as the README says (install.sh, the latest release)" "$work" "curl -fsSL $installer | INSTALL_DIR='$work/bin' sh"
+fi
+echo "        $(devkit version | sed -n 1p)$([ -z "$devkit_given" ] || echo " (DEVKIT=$devkit_given)")"
+
+shop="$work/shop"
+step "devkit ngs order: an RPC service, nothing configured" "$shop" "devkit ngs order"
+# 2. A new shell finds the generators through the file devkit wrote, as the README promises.
+[ -f "$HOME/.devkit/env" ] || fail "devkit installed tools and wrote no ~/.devkit/env; that file is what puts them on PATH in the next shell"
+# shellcheck disable=SC1091
+. "$HOME/.devkit/env"
+for t in kitex thriftgo thrift-gen-validator; do
+  command -v "$t" >/dev/null 2>&1 || fail "after devkit ngs and with ~/.devkit/env sourced, $t is not on PATH: make gen cannot run in a new shell"
+done
+step "devkit nas gateway: an API service" "$shop" "devkit nas gateway"
+for t in hz thrift-gen-http-swagger; do
+  command -v "$t" >/dev/null 2>&1 || fail "after devkit nas, $t is not on PATH: make gen cannot run in a new shell"
+done
+
+created() { # created <service> <command> <generated path>...
+  local svc=$1 cmd=$2 p; shift 2
+  for p in "$@"; do
+    [ -e "$shop/$svc/$p" ] || fail "$svc/$p is missing after devkit $cmd $svc: the code was not generated"
+  done
+  [ "$(git -C "$shop/$svc" rev-list --count HEAD 2>/dev/null)" = 1 ] || fail "devkit $cmd $svc did not make the first commit"
+  clean "$shop/$svc" "devkit $cmd $svc left files outside its first commit"
+  step "$svc: compiles as devkit $cmd left it" "$shop/$svc" "go build ./..."
+}
+created order ngs kitex_gen/order/orderservice go.sum
+created gateway nas hertz_gen/system router/register.go cmd/gateway/openapi.yaml go.sum
+
+# 3. The IDL gets its server, the way the README describes for a project that started without one.
+git init -q --bare "$work/idl.git"
+git -C "$shop/idl" add -A
+commit "$shop/idl" "idl: order, gateway"
+git -C "$shop/idl" remote add origin "$work/idl.git"
+git -C "$shop/idl" push -q -u origin HEAD
+for svc in order gateway; do
+  step "$svc: make gen" "$shop/$svc" "make gen"
+  [ "$(cat "$shop/$svc/idl.lock" 2>/dev/null)" = "$(git -C "$shop/idl" rev-parse HEAD)" ] || fail "$svc: make gen did not write the IDL commit into idl.lock"
+  grep -q "^self $svc 1\$" "$shop/$svc/idl.deps" 2>/dev/null || fail "$svc: make gen did not write idl.deps (self $svc 1):"$'\n'"$(cat "$shop/$svc/idl.deps" 2>&1)"
+  step "$svc: go build ./... && go vet ./..." "$shop/$svc" "go build ./... && go vet ./..."
+  step "$svc: make lint (what the template generates passes the team's rules)" "$shop/$svc" "make lint"
+  # make lint runs the devkit the template pins (DevkitVersion); this is the one being tested.
+  step "$svc: devkit lint, with this devkit" "$shop/$svc" "devkit lint --idl ../idl"
+  step "$svc: make test" "$shop/$svc" "make test"
+  git -C "$shop/$svc" add -A
+  commit "$shop/$svc" "idl.lock, idl.deps"
+done
+
+out=$(cd "$shop" && devkit update --check 2>&1) || fail "devkit update --check:"$'\n'"$out"
+for svc in order gateway; do
+  echo "$out" | grep -E "^$svc +[a-z-]+ .*up to date.* none *\$" >/dev/null ||
+    fail "devkit update --check must list $svc as up to date with no local changes (a generator that rewrites a managed file shows here):"$'\n'"$out"
+done
+echo "  ok    devkit update --check: both up to date, no managed file changed"
+
+# 4. The pipeline, as .github/workflows/ci.yml and .gitlab-ci.yml of the service run it.
+for svc in order gateway; do
+  ci="$work/ci/$svc"
+  git clone -q "$shop/$svc" "$ci"
+  git clone -q --depth 1 "file://$work/idl.git" "$ci/.idl"
+  git -C "$ci/.idl" fetch -q --depth 1 origin "$(cat "$ci/idl.lock")"
+  git -C "$ci/.idl" checkout -q "$(cat "$ci/idl.lock")"
+  pipeline="env CI=true IDL_DIR=$ci/.idl"
+  step "$svc pipeline: make tools, make gen, go mod tidy" "$ci" "$pipeline make tools && $pipeline make gen && $pipeline go mod tidy"
+  step "$svc pipeline: make lint" "$ci" "$pipeline make lint"
+  step "$svc pipeline: make test TESTFLAGS=-race" "$ci" "$pipeline make test TESTFLAGS=-race"
+  step "$svc pipeline: make build" "$ci" "$pipeline make build"
+  [ -x "$ci/bin/$svc" ] || fail "$svc pipeline: make build left no bin/$svc"
+  rm -rf "$ci/.idl"
+  clean "$ci" "$svc pipeline: a committed file changed or an untracked one appeared (go mod tidy, a generator)"
+done
+
+# 5. The day after: one more route in the gateway's system domain.
+python3 - "$shop/idl/gateway/system.thrift" <<'PY'
+import sys
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+assert src.count("service SystemService {") == 1 and src.rstrip().endswith("}"), "the initial system.thrift is not what this test expects"
+src = src.replace("service SystemService {", "struct VersionReq {\n}\n\nstruct Version {\n    1: string version\n}\n\nservice SystemService {")
+src = src.rstrip()[:-1].rstrip() + '\n\n    // 版本号。\n    // @public\n    Version GetVersion(1: VersionReq req) (api.get="/v1/system/version")\n}\n'
+open(path, "w", encoding="utf-8").write(src)
+PY
+git -C "$shop/idl" add -A
+commit "$shop/idl" "gateway: GetVersion"
+git -C "$shop/idl" push -q origin HEAD
+handler="$shop/gateway/handler/system/system_service.go"
+before=$(grep -c '' "$handler")
+step "gateway: make gen after a route was added to the IDL" "$shop/gateway" "make gen"
+grep -q '^func GetVersion(ctx context.Context, c \*app.RequestContext) {$' "$handler" || fail "hz did not append GetVersion to $handler"
+grep -q '^func Ping(ctx context.Context, c \*app.RequestContext) {$' "$handler" || fail "hz dropped Ping from $handler"
+[ "$(head -n "$before" "$handler" | git -C "$shop/gateway" hash-object --stdin)" = "$(git -C "$shop/gateway" rev-parse HEAD:handler/system/system_service.go)" ] ||
+  fail "hz changed the part of $handler that was there before; it may only append"
+# The appended function is a placeholder (c.BindAndValidate, c.JSON, and no import of consts): the
+# guide says to write it out with hertzx, which is what happens here.
+python3 - "$handler" <<'PY'
+import re, sys
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+new, n = re.subn(r"(?ms)^func GetVersion\(ctx context\.Context, c \*app\.RequestContext\) \{\n.*?^\}\n",
+                 "func GetVersion(ctx context.Context, c *app.RequestContext) {\n\tvar req system.VersionReq\n\tif !hertzx.Bind(c, &req) {\n\t\treturn\n\t}\n\thertzx.OK(c, &system.Version{Version: \"e2e\"})\n}\n", src)
+assert n == 1, "the function hz appended is not where this test expects it"
+open(path, "w", encoding="utf-8").write(new)
+PY
+step "gateway: go build ./... && go vet ./... with the new route written out" "$shop/gateway" "go build ./... && go vet ./..."
+step "gateway: make lint" "$shop/gateway" "make lint"
+step "gateway: make test" "$shop/gateway" "make test"
+
+# 6. It starts, and stops when told to.
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 - "$shop/order/conf/local.yaml" "$port" <<'PY'
+import re, sys
+path, port = sys.argv[1], sys.argv[2]
+src = open(path, encoding="utf-8").read()
+new, a = re.subn(r"(?m)^registry_disabled: false$", "registry_disabled: true", src)
+new, b = re.subn(r'(?m)^  addr: "127\.0\.0\.1:\d+"$', '  addr: "127.0.0.1:%s"' % port, new, count=1)
+assert a == 1 and b == 1, "conf/local.yaml of the RPC template has no `registry_disabled: false` or no `addr: \"127.0.0.1:<port>\"` under service: any more"
+open(path, "w", encoding="utf-8").write(new)
+PY
+step "order: make build" "$shop/order" "make build"
+(cd "$shop/order" && exec ./bin/order) > "$work/order.log" 2>&1 &
+pid=$!
+up=""
+for _ in $(seq 1 120); do
+  kill -0 "$pid" 2>/dev/null || break
+  if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(s.connect_ex(('127.0.0.1', $port)))" 2>/dev/null; then up=1; break; fi
+  sleep 0.25
+done
+if [ -z "$up" ]; then
+  kill "$pid" 2>/dev/null || true; pid=""
+  echo "  FAIL  order does not start with the conf it was generated with (registry_disabled: true, port $port):"
+  sed 's/^/        /' "$work/order.log" | tail -40
+  exit 1
+fi
+kill -TERM "$pid"
+code=0; wait "$pid" || code=$?
+pid=""
+[ "$code" -eq 0 ] || { sed 's/^/        /' "$work/order.log" | tail -40; fail "order was listening and exited with $code on SIGTERM; a clean stop is 0"; }
+echo "  ok    order: starts with its generated conf (no Nacos, port $port) and stops cleanly on SIGTERM"
+
+echo "ok: on a new machine devkit creates an RPC service and an API service that generate, compile, lint, test and pass their pipeline; the gateway takes a second route; the RPC service starts and stops"

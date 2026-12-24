@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
-# Builds an image from the kitex-service Dockerfile template and runs it.
+# Builds an image from the Dockerfile template of each service template and runs it.
 #
 # The Dockerfile is the one template file that nothing else exercises:
-# `devkit ngs` only writes it. This renders it for a stand-in service that
-# loads its configuration exactly like a generated main.go does, and checks
-# what the image does with APP_ENV, which is where a mistake is expensive: a
-# container that starts with conf/local.yaml, a developer's settings, serves nobody.
+# `devkit ngs` and `devkit nas` only write it, and e2e.sh builds no image. This
+# renders it for a stand-in service that loads its configuration exactly like a
+# generated main.go does, and checks what the image does with APP_ENV, which is
+# where a mistake is expensive: a container that starts with conf/local.yaml, a
+# developer's settings, serves nobody. The two templates' Dockerfiles are the
+# same but for a comment; each is built, so that the day they differ the API
+# service's is not the one nobody ran.
+#
+#   scripts/test_dockerfile.sh                  both templates
+#   scripts/test_dockerfile.sh hertz-service    one
 #
 # Needs docker, go and python3. CI runs it on every push.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-comp="$root/components/kitex-service"
+if [ $# -eq 0 ]; then
+  for name in kitex-service hertz-service; do "$0" "$name"; done
+  exit 0
+fi
+name=$1
+comp="$root/components/$name"
+[ -f "$comp/files/Dockerfile.tmpl" ] || { echo "FAIL: $name has no Dockerfile template ($comp/files/Dockerfile.tmpl)"; exit 1; }
 var() { python3 -c "import json,sys; print(next(v['default'] for v in json.load(open('$comp/component.json'))['vars'] if v['name']==sys.argv[1]))" "$1"; }
 go_version=$(var GoVersion); common=$(var CommonModule); common_version=$(var CommonVersion); port=$(var Port)
 
@@ -46,7 +58,7 @@ echo "not a configuration file" > conf/README.md
 sed -e '/^{{- if .GoPrivate}}$/,/^{{- end}}$/d' \
     -e "s/{{.GoVersion}}/$go_version/g" -e "s/{{.Service}}/demo/g" -e "s/{{.Port}}/$port/g" -e "s/{{.GoPrivate}}//g" \
     "$comp/files/Dockerfile.tmpl" > Dockerfile
-if grep -n '{{' Dockerfile; then echo "FAIL: the Dockerfile template uses a variable this script does not fill in"; exit 1; fi
+if grep -n '{{' Dockerfile; then echo "FAIL ($name): the Dockerfile template uses a variable this script does not fill in"; exit 1; fi
 
 # The go line is the one of go.mod.tmpl, not that of the Go installed here:
 # `go mod init` writes the local release, and the golang:<GoVersion> image
@@ -55,10 +67,10 @@ go mod init demo >/dev/null 2>&1
 go mod edit -go="$go_version.0" -toolchain=none
 go get "$common@$common_version" >/dev/null 2>&1
 go mod tidy >/dev/null 2>&1
-grep -q "^go $go_version.0\$" go.mod || { echo "FAIL: the stand-in go.mod must say go $go_version.0 like go.mod.tmpl:"; cat go.mod; exit 1; }
+grep -q "^go $go_version.0\$" go.mod || { echo "FAIL ($name): the stand-in go.mod must say go $go_version.0 like go.mod.tmpl:"; cat go.mod; exit 1; }
 
 img=devkit-dockerfile-test
-fail() { echo "FAIL: $*"; exit 1; }
+fail() { echo "FAIL ($name): $*"; exit 1; }
 # The build is quiet unless it fails; then its whole output is what is needed.
 docker build --progress=plain -t "$img" . > build.log 2>&1 || { cat build.log; fail "the image does not build"; }
 
@@ -81,4 +93,4 @@ assert rec["level"] == "FATAL" and rec["service"] == "demo", rec
 assert "local.yaml does not exist" in rec["err"] and "available: dev, prod, uat" in rec["err"], rec["err"]
 ' || fail "the refusal must be one JSON record that names the files there are, got: $out"
 
-echo "ok: the image uses prod.yaml, has dev, uat and prod but not local, and refuses to start without APP_ENV"
+echo "ok: $name: the image uses prod.yaml, has dev, uat and prod but not local, and refuses to start without APP_ENV"
