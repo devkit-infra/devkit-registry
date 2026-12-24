@@ -28,11 +28,24 @@ locally at `../devkit-common`).
 
 ## Publishing a change
 
-1. Edit files, bump `version` in `component.json`.
+1. Edit files, bump `version` in `component.json`, add its changelog entry.
 2. Set the same version in `registry.json`.
-3. Commit, then `git tag <name>/v<version>` and push the tag.
+3. Commit, and push the commit to a branch (`git push origin HEAD:refs/heads/next`): the `check`
+   workflow runs on every branch (check.py, the image test, `scripts/e2e.sh`).
+4. `scripts/publish.sh`. It waits for that run and, once it is green, moves main to the commit
+   and pushes the tags `<name>/v<version>` of the versions that are new, in one atomic push.
+   `--dry-run` says what it would push.
 
 Version strings carry no leading `v` in JSON; the `v` is only in the tag.
+
+Do not tag or push main by hand. `publish.sh` refuses what cannot be taken back: a working tree
+with uncommitted changes, a HEAD that does not contain origin/main, a component whose files
+changed while its version did not, a failing check.py, and a commit whose CI is red or never ran.
+main and the tags go out together because of what lies between them otherwise: `registry.json`
+on main is read by the next `devkit ngs` / `devkit update` of everybody, and a version named
+there whose tag does not exist yet is a 404 for all of them. A commit that changes no template
+(documentation, CI) is published the same way; then only main moves. The script is tested
+against a scratch origin and a fake `gh`; the cases are in its commit message.
 
 `DevkitVersion` must be at least the newest devkit tag that changed the
 built-in skills (`../devkit/internal/skills/builtin`): devkit update and pull
