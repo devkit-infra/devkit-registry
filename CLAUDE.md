@@ -93,6 +93,14 @@ ran `make tools` for a new service. The `post_install` hook does now (`make tool
 go mod tidy`). What a template needs is the template's to say, in its `tools` target; `make gen`'s
 `check-tools` names a missing plugin with "Run: make tools".
 
+The script also creates "the first service of a project" twice, an API service before any RPC
+service and an RPC service on a machine that joins a project whose IDL has `errors/`: in both the
+tools that come from kit-common (`cmd/apidoc`, `cmd/errgen`) run where there is neither a go.work
+nor a go.sum yet, which is why the Makefiles call them as `GOWORK=off go run -mod=mod ...`. A plain
+`go run <kit-common package>` works only once one of the two files exists; `devkit nas` in a new
+project failed on it until 0.70.25, found by the live check after a release, not by the script,
+which always ran `ngs` first. When a template gains a `go run` of a module package, keep that form.
+
 To try one step by hand, the old recipe still works:
 
 ```sh

@@ -16,7 +16,11 @@
 #   5. the day after: a route added to the gateway's IDL gets its function appended to the handler
 #      the template created (by hz, which never touches the rest of that file), and with that
 #      function written out the service compiles, lints and passes its tests again;
-#   6. both services start with the configuration they were generated with (on a free port and
+#   6. a project's first service can be any service: an API service created before any RPC
+#      service, and an RPC service created on a machine that joins a project whose IDL already has
+#      error codes (errors/). Neither has a go.work beside it or a go.sum yet when its code is
+#      generated for the first time, and the generators that come from kit-common have to run so;
+#   7. both services start with the configuration they were generated with (on a free port and
 #      with registry_disabled, the switch their conf has for running without a Nacos) and stop
 #      cleanly on SIGTERM; the gateway answers /ping, the route added in 5 and /docs. The gateway
 #      checks logins against a Redis and does not start without one, so its part runs when
@@ -120,28 +124,33 @@ for t in hz thrift-gen-http-swagger; do
   command -v "$t" >/dev/null 2>&1 || fail "after devkit nas, $t is not on PATH: make gen cannot run in a new shell"
 done
 
-created() { # created <service> <command> <generated path>...
-  local svc=$1 cmd=$2 p; shift 2
+created() { # created <project directory> <service> <command> <generated path>...
+  local dir=$1 svc=$2 cmd=$3 p; shift 3
   for p in "$@"; do
-    [ -e "$shop/$svc/$p" ] || fail "$svc/$p is missing after devkit $cmd $svc: the code was not generated"
+    [ -e "$dir/$svc/$p" ] || fail "$svc/$p is missing after devkit $cmd $svc: the code was not generated"
   done
-  [ "$(git -C "$shop/$svc" rev-list --count HEAD 2>/dev/null)" = 1 ] || fail "devkit $cmd $svc did not make the first commit"
-  clean "$shop/$svc" "devkit $cmd $svc left files outside its first commit"
-  step "$svc: compiles as devkit $cmd left it" "$shop/$svc" "go build ./..."
+  [ "$(git -C "$dir/$svc" rev-list --count HEAD 2>/dev/null)" = 1 ] || fail "devkit $cmd $svc did not make the first commit"
+  clean "$dir/$svc" "devkit $cmd $svc left files outside its first commit"
+  step "$svc: compiles as devkit $cmd left it" "$dir/$svc" "go build ./..."
 }
-created order ngs kitex_gen/order/orderservice go.sum
-created gateway nas hertz_gen/system router/register.go cmd/gateway/openapi.yaml go.sum
+created "$shop" order ngs kitex_gen/order/orderservice go.sum
+created "$shop" gateway nas hertz_gen/system router/register.go cmd/gateway/openapi.yaml go.sum
 
 # 3. The IDL gets its server, the way the README describes for a project that started without one.
+# It also gets its first business code: from then on make gen turns errors/*.thrift into
+# kitex_gen/errcode in every service.
+mkdir "$shop/idl/errors"
+printf '%s\n' '// 通用错误码。' 'namespace go errcode' '' '// 参数错误' 'const i32 BadParam = 1001' > "$shop/idl/errors/common.thrift"
 git init -q --bare "$work/idl.git"
 git -C "$shop/idl" add -A
-commit "$shop/idl" "idl: order, gateway"
+commit "$shop/idl" "idl: order, gateway, errors"
 git -C "$shop/idl" remote add origin "$work/idl.git"
 git -C "$shop/idl" push -q -u origin HEAD
 for svc in order gateway; do
   step "$svc: make gen" "$shop/$svc" "make gen"
   [ "$(cat "$shop/$svc/idl.lock" 2>/dev/null)" = "$(git -C "$shop/idl" rev-parse HEAD)" ] || fail "$svc: make gen did not write the IDL commit into idl.lock"
   grep -q "^self $svc 1\$" "$shop/$svc/idl.deps" 2>/dev/null || fail "$svc: make gen did not write idl.deps (self $svc 1):"$'\n'"$(cat "$shop/$svc/idl.deps" 2>&1)"
+  grep -rqs 'BadParam' "$shop/$svc/kitex_gen/errcode" || fail "$svc: make gen did not turn idl/errors/common.thrift into kitex_gen/errcode"
   step "$svc: go build ./... && go vet ./..." "$shop/$svc" "go build ./... && go vet ./..."
   step "$svc: make lint (what the template generates passes the team's rules)" "$shop/$svc" "make lint"
   # make lint runs the devkit the template pins (DevkitVersion); this is the one being tested.
@@ -210,7 +219,19 @@ step "gateway: go build ./... && go vet ./... with the new route written out" "$
 step "gateway: make lint" "$shop/gateway" "make lint"
 step "gateway: make test" "$shop/gateway" "make test"
 
-# 6. They start, and stop when told to.
+# 6. The first service of a project.
+solo="$work/solo"
+mkdir "$solo"
+step "devkit nas edge: an API service as the first service of a project" "$solo" "devkit nas edge"
+created "$solo" edge nas hertz_gen/system router/register.go cmd/edge/openapi.yaml go.sum
+# A colleague's machine: the project directory is new, the IDL is the project's and has errors/.
+joiner="$work/joiner"
+mkdir "$joiner"
+printf 'module_prefix: "shop"\nidl_repo: "%s"\n' "$work/idl.git" > "$joiner/devkit.yaml"
+step "devkit ngs stock: the first service on a machine, the IDL has error codes" "$joiner" "devkit ngs stock"
+created "$joiner" stock ngs kitex_gen/stock/stockservice kitex_gen/errcode go.sum
+
+# 7. They start, and stop when told to.
 # start <service> [<VAR=value for its environment>]: runs bin/<service> with its conf/local.yaml,
 # in which only two lines change: registry_disabled and the port. Leaves $port and $pid set.
 start() {
