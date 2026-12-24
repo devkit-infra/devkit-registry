@@ -1,6 +1,6 @@
 {
   "name": "hertz-service",
-  "version": "0.70.22",
+  "version": "0.70.23",
   "description": "Complete API (HTTP) service on CloudWeGo Hertz: routes generated from the Thrift IDL with hz, clients for the RPC services behind it, Nacos registration, logging with a trace_id, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit nas`.",
   "deps": [],
   "vars": [
@@ -116,7 +116,7 @@
   ],
   "hooks": {
     "post_install": [
-      "if command -v hz >/dev/null 2>&1 && command -v thriftgo >/dev/null 2>&1 && command -v thrift-gen-http-swagger >/dev/null 2>&1; then make gen && go mod tidy; else echo '>> hz/thriftgo not installed. Run: make tools && make gen && go mod tidy'; fi"
+      "make tools && make gen && go mod tidy"
     ],
     "post_update": [
       "go get github.com/cloudwego/hertz@v0.10.6 github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.1 && go mod tidy"
@@ -134,6 +134,12 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.70.23",
+      "changes": [
+        "devkit nas generates the service on a machine that never ran make tools. Creating a service now runs make tools before make gen, so thrift-gen-http-swagger, the plugin that writes the API documentation, is installed together with the generators. devkit itself installs only hz, kitex and thriftgo; where the plugin was missing, devkit nas printed a hint in the middle of its output, reported the service as created and left it without generated code, and make run then did not compile until `make tools && make gen && go mod tidy` was run by hand. make gen now answers `Run: make tools` when the plugin is missing. Nothing changes in a service that exists; devkit update brings the clearer message."
+      ]
+    },
     {
       "version": "0.70.22",
       "changes": [

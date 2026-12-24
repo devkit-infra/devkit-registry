@@ -2,11 +2,11 @@
   "schema": 1,
   "components": {
     "kitex-service": {
-      "version": "0.78.21",
+      "version": "0.78.22",
       "description": "Complete Kitex (Thrift) service project with Nacos, logging, config, codegen Makefile, GitHub Actions and GitLab CI, Dockerfile"
     },
     "hertz-service": {
-      "version": "0.70.22",
+      "version": "0.70.23",
       "description": "Complete API (HTTP) service on CloudWeGo Hertz: routes from the Thrift IDL (hz), RPC clients (Kitex), Nacos, logging with trace_id, config, codegen Makefile, GitHub Actions and GitLab CI, Dockerfile"
     }
   }

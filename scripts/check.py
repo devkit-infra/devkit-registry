@@ -52,7 +52,8 @@ for name, entry in index["components"].items():
 
     defaults = {v["name"]: v.get("default", "") for v in comp.get("vars", [])}
     tracked = {v["name"] for v in comp.get("vars", []) if v.get("track")}
-    for v in ("GoVersion", "KitexVersion", "ThriftgoVersion", "CommonVersion", "CommonModule", "HertzVersion", "HzVersion"):
+    for v in ("GoVersion", "KitexVersion", "ThriftgoVersion", "CommonVersion", "CommonModule", "HertzVersion", "HzVersion",
+              "ValidatorVersion", "SwaggerGenVersion", "DevkitVersion"):
         if v in defaults and v not in tracked:
             err(f"{name}: {v} must be \"track\": true, versions are the same for every service")
         if v in defaults:

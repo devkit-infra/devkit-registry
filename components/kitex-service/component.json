@@ -1,6 +1,6 @@
 {
   "name": "kitex-service",
-  "version": "0.78.21",
+  "version": "0.78.22",
   "description": "Complete Kitex (Thrift) service project: Nacos registration, logging, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit ngs`.",
   "deps": [],
   "vars": [
@@ -77,7 +77,8 @@
     {
       "name": "ValidatorVersion",
       "description": "Version of thrift-gen-validator (IsValid from the IDL's vt.* annotations). Decided by the template",
-      "default": "v0.2.6"
+      "default": "v0.2.6",
+      "track": true
     },
     {
       "name": "DevkitVersion",
@@ -108,7 +109,7 @@
   ],
   "hooks": {
     "post_install": [
-      "if command -v kitex >/dev/null 2>&1 && command -v thriftgo >/dev/null 2>&1; then make gen && go mod tidy; else echo '>> kitex/thriftgo not installed. Run: make tools && make gen && go mod tidy'; fi"
+      "make tools && make gen && go mod tidy"
     ],
     "post_update": [
       "go get github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.1 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/sezznaw/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else go mod tidy; fi"
@@ -126,6 +127,12 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.78.22",
+      "changes": [
+        "devkit ngs works on a machine that never ran make tools. Creating a service now runs make tools before make gen, so thrift-gen-validator, the plugin kitex calls for the validation rules of the IDL, is installed together with the generators. devkit itself installs only kitex and thriftgo, and on a new machine the sixth step of devkit ngs failed with `exec: \"thrift-gen-validator\": executable file not found in $PATH`; a machine on which make tools or devkit pull had run once never showed it. make gen now answers `Run: make tools` when the plugin is missing, instead of passing kitex's error on. ValidatorVersion is decided by the template like the other tool versions (its value has not changed). Nothing changes in a service that exists; devkit update brings the clearer message."
+      ]
+    },
     {
       "version": "0.78.21",
       "changes": [
