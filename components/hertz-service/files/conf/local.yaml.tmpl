@@ -236,14 +236,18 @@ mysql:
                             #
                             # SQL 日志带上绑定值（不写就永远不带）。只在本文件里生效：其它环境和接管模式写了也忽略并告警。
 
-# Redis / Valkey. Off by default. Locally the project's stack (local/local.sh up) has one on 6379.
+# Redis / Valkey. On, because the login check below (auth) reads the sessions from it, and a
+# gateway whose auth is on refuses to start without one. Locally the project's stack
+# (local/local.sh up) has one on 6379; where there is no such stack yet, start one:
+#   docker run -d --name valkey --restart unless-stopped -p 127.0.0.1:6379:6379 valkey/valkey:8
 #
-# Redis / Valkey。默认关。本机用项目的一键环境（local/local.sh up），6379。
+# Redis / Valkey。开着，因为下面的登录态检查（auth）要从它读会话，auth 开着而连不上它，网关拒绝启动。
+# 本机用项目的一键环境（local/local.sh up），6379；还没有一键环境时，照上面的 docker 命令起一个。
 redis:
-  enabled: false
-  # source: static
-  # addr: "${REDIS_ADDR:-127.0.0.1:6379}"
-  # password: "${REDIS_PASSWORD:-}"
+  enabled: true
+  source: static
+  addr: "${REDIS_ADDR:-127.0.0.1:6379}"
+  password: "${REDIS_PASSWORD:-}"
   # db: 0
 
 # Kafka (Redpanda). Off by default. Locally the project's stack (local/local.sh up --full) has one on 9092.
@@ -326,8 +330,8 @@ s3:
   enabled: false
   # source: static
   # endpoint: "http://127.0.0.1:8333"
-  # bucket: sportsbook-local-assets
-  # public_bucket: sportsbook-local-public
+  # bucket: shop-local-assets
+  # public_bucket: shop-local-public
   # public_endpoint: "http://127.0.0.1:8333"   # 浏览器访问 S3 的地址，默认同 endpoint
   # public_url: ""                             # 公开桶前面有 CDN 时填，替代 <public_endpoint>/<public_bucket>
   # access_key: "${S3_ACCESS_KEY_ID:-any}"

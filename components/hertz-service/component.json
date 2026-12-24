@@ -1,6 +1,6 @@
 {
   "name": "hertz-service",
-  "version": "0.70.23",
+  "version": "0.70.24",
   "description": "Complete API (HTTP) service on CloudWeGo Hertz: routes generated from the Thrift IDL with hz, clients for the RPC services behind it, Nacos registration, logging with a trace_id, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit nas`.",
   "deps": [],
   "vars": [
@@ -134,6 +134,12 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.70.24",
+      "changes": [
+        "A new API service starts as it is generated. Its conf had auth on and Redis off in every environment, while a gateway whose auth is on reads the sessions from Redis: it refused to start with `authx: the verifier needs Redis (redis.enabled) to check sessions` until the redis section was switched on by hand, which every gateway in use had done. A new service now gets redis.enabled: true (conf/local.yaml: 127.0.0.1:6379, and the comment has the docker command that starts one; dev, uat and prod: source platform), and its README says that make run needs a Redis next to the Nacos. The commented examples no longer carry the names of one project. Nothing changes in a service that exists: conf/*.yaml are yours and devkit update never rewrites them."
+      ]
+    },
     {
       "version": "0.70.23",
       "changes": [

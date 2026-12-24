@@ -1,6 +1,6 @@
 {
   "name": "kitex-service",
-  "version": "0.78.22",
+  "version": "0.78.23",
   "description": "Complete Kitex (Thrift) service project: Nacos registration, logging, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit ngs`.",
   "deps": [],
   "vars": [
@@ -127,6 +127,12 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.78.23",
+      "changes": [
+        "The commented examples in conf/*.yaml no longer carry the names of one project (its S3 buckets and Kubernetes namespaces): they say shop-local-assets, shop-dev and so on, like the rest of the documentation. Only comments of a new service change; conf/*.yaml of a service that exists are yours and devkit update never rewrites them."
+      ]
+    },
     {
       "version": "0.78.22",
       "changes": [

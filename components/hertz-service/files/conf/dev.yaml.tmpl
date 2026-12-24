@@ -201,17 +201,17 @@ mysql:
                             # tenant：本租户的库；platform：平台库本身
   # slow_query: 200ms       # slower than this is a warn record "mysql slow query"
 
-# Redis / Valkey. Same rules as mysql: off by default; on, the framework connects
-# before the service registers and hands the client to repo/ as rt.Redis.
+# Redis / Valkey. On, because the login check below (auth) reads the sessions from it, and a
+# gateway whose auth is on refuses to start without one. The framework connects
+# before the service registers and hands the client to the service as rt.Redis.
 # source platform: the tenant's valkey row of the platform's datasource table.
-# A method whose request has a request_id field needs this (idempotency store).
 #
-# Redis / Valkey。规则和 mysql 一样：默认关；开了框架在注册前连上，句柄作为 rt.Redis
-# 交给 repo/。source platform：平台 datasource 表里本租户 kind 为 valkey 的那一行。
-# 请求带 request_id 字段的方法（幂等）需要它。
+# Redis / Valkey。开着，因为下面的登录态检查（auth）要从它读会话，auth 开着而连不上它，网关拒绝启动。
+# 框架在注册前连上，句柄作为 rt.Redis 交给服务。source platform：平台 datasource 表里本租户
+# kind 为 valkey 的那一行。
 redis:
-  enabled: false
-  # source: platform
+  enabled: true
+  source: platform
   # role: tenant
 
 # Kafka (Redpanda), the event bus. Same rules: off by default; on, rt.Kafka
