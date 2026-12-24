@@ -146,6 +146,9 @@ git -C "$shop/idl" add -A
 commit "$shop/idl" "idl: order, gateway, errors"
 git -C "$shop/idl" remote add origin "$work/idl.git"
 git -C "$shop/idl" push -q -u origin HEAD
+# The server's default branch is the one that was pushed, whatever this git calls the branch of a
+# new repository: with another name a clone of the server is an empty directory.
+git -C "$work/idl.git" symbolic-ref HEAD "$(git -C "$shop/idl" symbolic-ref HEAD)"
 for svc in order gateway; do
   step "$svc: make gen" "$shop/$svc" "make gen"
   [ "$(cat "$shop/$svc/idl.lock" 2>/dev/null)" = "$(git -C "$shop/idl" rev-parse HEAD)" ] || fail "$svc: make gen did not write the IDL commit into idl.lock"
@@ -229,6 +232,7 @@ joiner="$work/joiner"
 mkdir "$joiner"
 printf 'module_prefix: "shop"\nidl_repo: "%s"\n' "$work/idl.git" > "$joiner/devkit.yaml"
 step "devkit ngs stock: the first service on a machine, the IDL has error codes" "$joiner" "devkit ngs stock"
+[ -f "$joiner/idl/errors/common.thrift" ] || fail "the IDL that machine cloned has no errors/common.thrift: the IDL server of this test is not set up as meant"
 created "$joiner" stock ngs kitex_gen/stock/stockservice kitex_gen/errcode go.sum
 
 # 7. They start, and stop when told to.
