@@ -1,6 +1,6 @@
 {
   "name": "hertz-service",
-  "version": "0.70.24",
+  "version": "0.70.25",
   "description": "Complete API (HTTP) service on CloudWeGo Hertz: routes generated from the Thrift IDL with hz, clients for the RPC services behind it, Nacos registration, logging with a trace_id, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit nas`.",
   "deps": [],
   "vars": [
@@ -134,6 +134,12 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.70.25",
+      "changes": [
+        "An API service can be the first service of a project. make gen runs apidoc (and errgen) from kit-common with `go run`, and that needs the project's go.work or the service's go.sum: a service that is being created has no go.sum yet (go mod tidy comes after make gen), and without an RPC service created before it the project has no go.work. devkit nas then stopped with `missing go.sum entry for module providing package .../cmd/apidoc`. make gen now runs the tools with GOWORK=off and -mod=mod: they come from the kit-common version in go.mod, as they do in CI. Run devkit update for the new Makefile; nothing else changes."
+      ]
+    },
     {
       "version": "0.70.24",
       "changes": [

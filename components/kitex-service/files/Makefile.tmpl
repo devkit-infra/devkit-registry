@@ -47,7 +47,11 @@ gen: check-tools
 		kitex -module $(MODULE) --thrift-plugin validator $(IDL_DIR)/$$f || exit 1; \
 	done
 	@# Business error messages: errcode.Message / Err / Errf from the comments in idl/errors/*.thrift.
-	@if ls $(IDL_DIR)/errors/*.thrift >/dev/null 2>&1; then go run {{.CommonModule}}/cmd/errgen -dir $(IDL_DIR)/errors -out kitex_gen/errcode; fi
+	@# GOWORK=off and -mod=mod: the tool comes from the kit-common version in go.mod, as it does in CI, and it runs
+	@# in a service that has no go.sum yet (the make gen of its creation, before go mod tidy) and in a project that
+	@# has no go.work yet (its first service). Without them the first service of a project could not be created
+	@# when it was an API service, or when the IDL repository already had errors/.
+	@if ls $(IDL_DIR)/errors/*.thrift >/dev/null 2>&1; then GOWORK=off go run -mod=mod {{.CommonModule}}/cmd/errgen -dir $(IDL_DIR)/errors -out kitex_gen/errcode; fi
 	@# idl.lock: the IDL commit this code was generated from. CI builds against exactly it
 	@# (reproducible; nobody else's IDL change slips in). Not rewritten inside CI.
 	@if [ -z "$$CI" ] && git -C $(IDL_DIR) rev-parse HEAD >/dev/null 2>&1; then \

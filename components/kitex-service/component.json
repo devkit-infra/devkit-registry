@@ -1,6 +1,6 @@
 {
   "name": "kitex-service",
-  "version": "0.78.23",
+  "version": "0.78.24",
   "description": "Complete Kitex (Thrift) service project: Nacos registration, logging, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit ngs`.",
   "deps": [],
   "vars": [
@@ -127,6 +127,12 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.78.24",
+      "changes": [
+        "A service can be created as the first one on a machine when the IDL repository already has business codes (errors/). make gen runs errgen from kit-common with `go run`, and that needs the project's go.work or the service's go.sum: a service that is being created has no go.sum yet (go mod tidy comes after make gen), and the first one on a machine has no go.work beside it. devkit ngs then stopped with `missing go.sum entry for module providing package .../cmd/errgen`; whoever set a project up with devkit pull never saw it. make gen now runs the tool with GOWORK=off and -mod=mod: it comes from the kit-common version in go.mod, as it does in CI. Run devkit update for the new Makefile; nothing else changes."
+      ]
+    },
     {
       "version": "0.78.23",
       "changes": [
