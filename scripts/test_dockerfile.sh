@@ -35,12 +35,16 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"$common/config"
 	"$common/zlog"
 )
 
 func main() {
+	if os.Getuid() == 0 {
+		zlog.Fatal("container must not run as root")
+	}
 	var cfg struct {
 		Name string \`yaml:"name"\`
 	}

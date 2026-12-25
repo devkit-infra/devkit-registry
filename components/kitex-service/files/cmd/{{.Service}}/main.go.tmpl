@@ -73,6 +73,7 @@ func main() {
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	if err := rt.SetJobs(app.Jobs(rt)); err != nil {
+		kitexx.RunShutdownHooks()
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	if jobName != "" {
@@ -89,6 +90,7 @@ func main() {
 	}
 	opts, err := rt.Options()
 	if err != nil {
+		kitexx.RunShutdownHooks()
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 
@@ -96,6 +98,7 @@ func main() {
 	//    what the framework opened (rt.DB, ...).
 	h, err := app.Setup(&cfg, rt)
 	if err != nil {
+		kitexx.RunShutdownHooks()
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	opts = append(opts, app.ServerOptions(&cfg)...)

@@ -1,6 +1,6 @@
 {
   "name": "hertz-service",
-  "version": "0.70.25",
+  "version": "0.70.26",
   "description": "Complete API (HTTP) service on CloudWeGo Hertz: routes generated from the Thrift IDL with hz, clients for the RPC services behind it, Nacos registration, logging with a trace_id, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit nas`.",
   "deps": [],
   "vars": [
@@ -23,7 +23,7 @@
     {
       "name": "CommonVersion",
       "description": "Version of common to require. Decided by the template for every service; cannot be set per service or project",
-      "default": "v0.83.1",
+      "default": "v0.84.1",
       "track": true
     },
     {
@@ -90,7 +90,7 @@
     {
       "name": "DevkitVersion",
       "description": "devkit version `make lint` runs (go run github.com/sezznaw/devkit@<version> lint). Decided by the template for every service",
-      "default": "v0.38.0",
+      "default": "v0.39.0",
       "track": true
     },
     {
@@ -116,10 +116,10 @@
   ],
   "hooks": {
     "post_install": [
-      "make tools && make gen && go mod tidy"
+      "make tools && make gen && go mod tidy && GOWORK=off go build ./..."
     ],
     "post_update": [
-      "go get github.com/cloudwego/hertz@v0.10.6 github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.83.1 && go mod tidy"
+      "go get github.com/cloudwego/hertz@v0.10.6 github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.84.1 && go mod tidy"
     ]
   },
   "once": [
@@ -134,6 +134,15 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.70.26",
+      "changes": [
+        "devkit v0.39.0 and kit-common v0.84.1 (full list in kitex-service 0.78.25). For a gateway: closed-set HTTP method metric labels, path-parameter matching across RequirePermission/Audit/Guard/RequireLogin, 503/5001 fail-closed on session Redis outages, gateway read_timeout and bounded two-generation local rate-limit fallback, panic-safe audit defer and drain-timeout warning, OnStart and Kafka background workers started by hertzx.Run/Serve, full CORS methods, and anchored @public/@tag OpenAPI parsing. Run devkit self-update, devkit update and make gen.",
+        "post_install runs `go build ./...` before committing so `devkit nas` verifies that the generated service compiles.",
+        ".gitlab-ci.yml skips cloning `.idl` when the `build` job's `.idl/` artifact is already present in `test`, and relies on `~/.netrc` instead of embedding `CI_JOB_TOKEN` in `.idl/.git/config`.",
+        "Dockerfile runs as `gcr.io/distroless/static-debian12:nonroot`, main.go runs shutdown hooks if start-up fails after `kitexx.NewRuntime`, and conf/README*.md clarifies `otel.sample_ratio`."
+      ]
+    },
     {
       "version": "0.70.25",
       "changes": [

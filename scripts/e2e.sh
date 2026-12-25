@@ -135,6 +135,8 @@ created() { # created <project directory> <service> <command> <generated path>..
 }
 created "$shop" order ngs kitex_gen/order/orderservice go.sum
 created "$shop" gateway nas hertz_gen/system router/register.go cmd/gateway/openapi.yaml go.sum
+step "devkit ngs news: an RPC service whose name starts with 'new' (thriftgo newsservice_)" "$shop" "devkit ngs news"
+created "$shop" news ngs kitex_gen/news/newsservice_ go.sum
 
 # 3. The IDL gets its server, the way the README describes for a project that started without one.
 # It also gets its first business code: from then on make gen turns errors/*.thrift into
@@ -149,7 +151,7 @@ git -C "$shop/idl" push -q -u origin HEAD
 # The server's default branch is the one that was pushed, whatever this git calls the branch of a
 # new repository: with another name a clone of the server is an empty directory.
 git -C "$work/idl.git" symbolic-ref HEAD "$(git -C "$shop/idl" symbolic-ref HEAD)"
-for svc in order gateway; do
+for svc in order gateway news; do
   step "$svc: make gen" "$shop/$svc" "make gen"
   [ "$(cat "$shop/$svc/idl.lock" 2>/dev/null)" = "$(git -C "$shop/idl" rev-parse HEAD)" ] || fail "$svc: make gen did not write the IDL commit into idl.lock"
   grep -q "^self $svc 1\$" "$shop/$svc/idl.deps" 2>/dev/null || fail "$svc: make gen did not write idl.deps (self $svc 1):"$'\n'"$(cat "$shop/$svc/idl.deps" 2>&1)"
@@ -164,27 +166,33 @@ for svc in order gateway; do
 done
 
 out=$(cd "$shop" && devkit update --check 2>&1) || fail "devkit update --check:"$'\n'"$out"
-for svc in order gateway; do
+for svc in order gateway news; do
   echo "$out" | grep -E "^$svc +[a-z-]+ .*up to date.* none *\$" >/dev/null ||
     fail "devkit update --check must list $svc as up to date with no local changes (a generator that rewrites a managed file shows here):"$'\n'"$out"
 done
-echo "  ok    devkit update --check: both up to date, no managed file changed"
+echo "  ok    devkit update --check: all three up to date, no managed file changed"
 
-# 4. The pipeline, as .github/workflows/ci.yml and .gitlab-ci.yml of the service run it.
+# 4. The pipeline, as .github/workflows/ci.yml and .gitlab-ci.yml of the service run it,
+#    including GitLab's two-stage build -> test `.idl/` artifact hand-off.
 for svc in order gateway; do
   ci="$work/ci/$svc"
   git clone -q "$shop/$svc" "$ci"
-  git clone -q --depth 1 "file://$work/idl.git" "$ci/.idl"
+  [ -d "$ci/.idl/.git" ] || git clone -q --depth 1 "file://$work/idl.git" "$ci/.idl"
   git -C "$ci/.idl" fetch -q --depth 1 origin "$(cat "$ci/idl.lock")"
   git -C "$ci/.idl" checkout -q "$(cat "$ci/idl.lock")"
   pipeline="env CI=true IDL_DIR=$ci/.idl"
-  step "$svc pipeline: make tools, make gen, go mod tidy" "$ci" "$pipeline make tools && $pipeline make gen && $pipeline go mod tidy"
-  step "$svc pipeline: make lint" "$ci" "$pipeline make lint"
-  step "$svc pipeline: make test TESTFLAGS=-race" "$ci" "$pipeline make test TESTFLAGS=-race"
-  step "$svc pipeline: make build" "$ci" "$pipeline make build"
+  step "$svc pipeline (build): make tools, make gen, go mod tidy, make build" "$ci" "$pipeline make tools && $pipeline make gen && $pipeline go mod tidy && $pipeline make build"
   [ -x "$ci/bin/$svc" ] || fail "$svc pipeline: make build left no bin/$svc"
-  rm -rf "$ci/.idl"
+  # Simulate the second GitLab job (`test`) receiving `bin/` and `.idl/` artifacts from `build`.
+  ci_test="$work/ci/${svc}-test"
+  git clone -q "$shop/$svc" "$ci_test"
+  cp -R "$ci/bin" "$ci_test/bin"
+  cp -R "$ci/.idl" "$ci_test/.idl"
+  pipeline_test="env CI=true IDL_DIR=$ci_test/.idl"
+  step "$svc pipeline (test with .idl artifact): before_script + make lint + make test" "$ci_test" "[ -d \"$ci_test/.idl/.git\" ] || git clone -q --depth 1 'file://$work/idl.git' \"$ci_test/.idl\"; git -C \"$ci_test/.idl\" fetch -q --depth 1 origin \"\$(cat idl.lock)\" && git -C \"$ci_test/.idl\" checkout -q \"\$(cat idl.lock)\" && $pipeline_test make tools && $pipeline_test make gen && $pipeline_test go mod tidy && $pipeline_test make lint && $pipeline_test make test TESTFLAGS=-race"
+  rm -rf "$ci/.idl" "$ci_test/.idl" "$ci_test/bin"
   clean "$ci" "$svc pipeline: a committed file changed or an untracked one appeared (go mod tidy, a generator)"
+  clean "$ci_test" "$svc pipeline test stage: a committed file changed or an untracked one appeared"
 done
 
 # 5. The day after: one more route in the gateway's system domain.

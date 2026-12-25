@@ -35,7 +35,7 @@ RUN rm -f /out/conf/local.yaml
 
 FROM ${BINARY_FROM} AS artifact
 
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=artifact /out/{{.Service}} /app/{{.Service}}
 COPY --from=artifact /out/conf /app/conf

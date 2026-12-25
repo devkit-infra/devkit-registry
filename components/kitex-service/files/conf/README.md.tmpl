@@ -122,7 +122,8 @@ shutdown:
 | `shutdown.deregister_wait` | `3s` |
 | `shutdown.drain_timeout` | `15s` |
 | `otel.endpoint` | empty (off) |
-| `otel.sample_ratio` | `1.0` |
+| `otel.sample_ratio` | `1.0` (lower in high-volume production; incoming `X-Trace-Id` without `traceparent` stays sampled) |
+| `limits.max_in_flight` / `max_qps` / `max_connections` | `1000` (negative = no cap) / `0` (off) / `10000` |
 | `mysql.enabled` | `false` |
 | `mysql.source` | `static` |
 | `mysql.role` | `tenant` |

@@ -6,10 +6,11 @@
 // The connection is the framework's: mysql.enabled in conf/<env>.yaml makes
 // kitexx.NewRuntime open it before the service registers, and app.Setup hands
 // it here as rt.DB. A service without MySQL keeps this package as it is; nothing
-// calls it. Rules (see the common README, "MySQL with mysqlx"): no AutoMigrate,
-// the schema comes from the migrations; no associations and no Preload, join
-// explicitly; transactions explicit, WithTx; the writes of a money path in one
-// transaction.
+// calls it. Rules (see the common README, "MySQL with mysqlx"): no db.AutoMigrate
+// or TableName() here — table structs live in the project's lib/model/mysql and
+// app.Setup runs rt.AutoMigrate for the tables this service owns; no associations
+// and no Preload, join explicitly; transactions explicit, WithTx; the writes of a
+// money path in one transaction.
 //
 // This file is yours: devkit creates it once and never rewrites it.
 //
@@ -19,9 +20,10 @@
 //
 // 连接是框架的：conf/<env>.yaml 里 mysql.enabled 为 true 时，kitexx.NewRuntime 在服务
 // 注册之前打开它，app.Setup 把它作为 rt.DB 交到这里。不用 MySQL 的服务保留本包原样即可，
-// 没有人会调它。规则（见 common 的 README「用 mysqlx 连 MySQL」）：不用 AutoMigrate，表结构
-// 只来自迁移文件；不定义关联、不用 Preload，要连表就写明确的 Join；事务显式传递（WithTx），
-// 资金路径的多表写在一个事务里。
+// 没有人会调它。规则（见 common 的 README「用 mysqlx 连 MySQL」）：这里不直接调 db.AutoMigrate
+// 也不自己定义 TableName()——表结构体统一放在项目的 lib/model/mysql，由 app.Setup 对本服务
+// 拥有的表调用 rt.AutoMigrate；不定义关联、不用 Preload，要连表就写明确的 Join；事务显式传递
+// （WithTx），资金路径的多表写在一个事务里。
 //
 // 本文件归你所有：devkit 只创建一次，之后不会改写。
 package repo

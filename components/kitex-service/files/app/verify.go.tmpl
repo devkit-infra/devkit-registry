@@ -1,3 +1,6 @@
+{{- $name := .Service | title -}}
+{{- $pkg := printf "%sservice" ($name | lower) -}}
+{{- if and (ge (len $name) 3) (eq (slice $name 0 3) "New") -}}{{- $pkg = printf "%s_" $pkg -}}{{- end -}}
 package app
 
 import (
@@ -7,7 +10,7 @@ import (
 	"{{.CommonModule}}/verifyx"
 
 	"{{.Module}}/kitex_gen/{{.Service | snake}}"
-	"{{.Module}}/kitex_gen/{{.Service | snake}}/{{.Service | pascal | lower}}service"
+	svc "{{.Module}}/kitex_gen/{{.Service | snake}}/{{$pkg}}"
 )
 
 // Checks are this service's post-deploy checks. This file is yours; devkit
@@ -33,7 +36,7 @@ func Checks(cfg *Config, rt *kitexx.Runtime) []verifyx.Check {
 			if err != nil {
 				return err
 			}
-			cli, err := {{.Service | pascal | lower}}service.NewClient(cfg.Service.Name, opts...)
+			cli, err := svc.NewClient(cfg.Service.Name, opts...)
 			if err != nil {
 				return err
 			}

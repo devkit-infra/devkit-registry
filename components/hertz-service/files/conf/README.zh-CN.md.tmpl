@@ -116,7 +116,7 @@ shutdown:
 | `shutdown.deregister_wait` | `3s` |
 | `shutdown.drain_timeout` | `15s` |
 | `otel.endpoint` | 空（关闭） |
-| `otel.sample_ratio` | `1.0` |
+| `otel.sample_ratio` | `1.0`（高流量生产按采集端压力调低；仅带 `X-Trace-Id` 进入的请求保持已采样） |
 | `mysql.enabled` | `false` |
 | `mysql.source` | `static` |
 | `mysql.role` | `tenant` |

@@ -77,6 +77,7 @@ func main() {
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	if err := rt.SetJobs(app.Jobs(rt)); err != nil {
+		kitexx.RunShutdownHooks()
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	if jobName != "" {
@@ -93,6 +94,7 @@ func main() {
 	}
 	h, err := hertzx.New(rt)
 	if err != nil {
+		kitexx.RunShutdownHooks()
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	// The OpenAPI document (make gen, from the IDL) at run time: RequireLogin,
@@ -105,6 +107,7 @@ func main() {
 	if cfg.Auth.Enabled {
 		verifier, err := authx.NewVerifier(cfg.Auth, rt.Redis)
 		if err != nil {
+			kitexx.RunShutdownHooks()
 			zlog.Fatal("cannot start", zlog.Err(err))
 		}
 		hertzx.RequireLogin(h, verifier, openAPI)
@@ -113,6 +116,7 @@ func main() {
 	// 3. Service: the clients of the RPC services it calls, its middleware and
 	//    its cleanup (app/app.go), then the routes generated from the IDL.
 	if err := app.Setup(&cfg, rt, h); err != nil {
+		kitexx.RunShutdownHooks()
 		zlog.Fatal("cannot start", zlog.Err(err))
 	}
 	router.GeneratedRegister(h)
