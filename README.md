@@ -75,7 +75,7 @@ reinstalls the generators if needed.
 ```sh
 export DEVKIT_REGISTRY_DIR=$PWD            # devkit reads the working tree, ignores tags
 mkdir /tmp/proj && cd /tmp/proj
-printf 'module_prefix: "github.com/sezznaw"\nidl_repo: "sezznaw/shop-idl"\n' > devkit.yaml
+printf 'module_prefix: "github.com/devkit-infra"\nidl_repo: "devkit-infra/shop-idl"\n' > devkit.yaml
 devkit ngs order && cd order && make gen && go build ./... && make lint && make test
 cd .. && devkit nas gateway && cd gateway && make gen && go build ./... && make lint && make test
 ```

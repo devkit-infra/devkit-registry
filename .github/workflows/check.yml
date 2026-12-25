@@ -18,7 +18,7 @@ jobs:
       # check.py compares the built-in skills across devkit tags in ../devkit.
       - uses: actions/checkout@v4
         with:
-          repository: sezznaw/devkit
+          repository: devkit-infra/devkit
           path: devkit
           fetch-depth: 0
       - run: python3 devkit-registry/scripts/check.py

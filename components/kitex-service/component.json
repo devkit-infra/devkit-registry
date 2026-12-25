@@ -1,6 +1,6 @@
 {
   "name": "kitex-service",
-  "version": "0.78.25",
+  "version": "0.78.26",
   "description": "Complete Kitex (Thrift) service project: Nacos registration, logging, config, Makefile codegen, CI for GitHub Actions and/or GitLab CI, Dockerfile. Used by `devkit ngs`.",
   "deps": [],
   "vars": [
@@ -11,19 +11,19 @@
     },
     {
       "name": "Module",
-      "description": "Go module path of the new service (e.g. github.com/sezznaw/order)",
+      "description": "Go module path of the new service (e.g. github.com/devkit-infra/order)",
       "required": true
     },
     {
       "name": "CommonModule",
       "description": "Module path of the shared common library. Decided by the template for every service; cannot be set per service or project",
-      "default": "github.com/sezznaw/devkit-common",
+      "default": "github.com/devkit-infra/devkit-common",
       "track": true
     },
     {
       "name": "CommonVersion",
       "description": "Version of common to require. Decided by the template for every service; cannot be set per service or project",
-      "default": "v0.84.1",
+      "default": "v0.85.0",
       "track": true
     },
     {
@@ -82,8 +82,8 @@
     },
     {
       "name": "DevkitVersion",
-      "description": "devkit version `make lint` runs (go run github.com/sezznaw/devkit@<version> lint). Decided by the template for every service",
-      "default": "v0.39.0",
+      "description": "devkit version `make lint` runs (go run github.com/devkit-infra/devkit@<version> lint). Decided by the template for every service",
+      "default": "v0.40.0",
       "track": true
     },
     {
@@ -112,7 +112,7 @@
       "make tools && make gen && go mod tidy && GOWORK=off go build ./..."
     ],
     "post_update": [
-      "go get github.com/cloudwego/kitex@v0.16.3 github.com/sezznaw/devkit-common@v0.84.1 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/sezznaw/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else go mod tidy; fi"
+      "find . -type f -name '*.go' ! -path './.git/*' | while IFS= read -r f; do if grep -Fq '\"github.com/sezznaw/devkit-common' \"$f\"; then sed 's#\"github.com/sezznaw/devkit-common\\([\"/]\\)#\"github.com/devkit-infra/devkit-common\\1#g' \"$f\" > \"$f.devkit.tmp\" && mv \"$f.devkit.tmp\" \"$f\"; fi; done && go mod edit -droprequire=github.com/sezznaw/devkit-common && GOWORK=off go get github.com/cloudwego/kitex@v0.16.3 github.com/devkit-infra/devkit-common@v0.85.0 && if grep -rqs --include='*.go' --exclude-dir=kitex_gen 'github.com/devkit-infra/devkit-common/log\"' .; then echo '>> This service still imports devkit-common/log, which devkit-common v0.3.0 replaced by zlog.'; echo '>> go mod tidy was skipped, it cannot succeed until that code is changed.'; echo '>> Change it as described below, then run: go mod tidy'; else GOWORK=off go mod tidy; fi"
     ]
   },
   "once": [
@@ -127,6 +127,15 @@
     "idl.deps"
   ],
   "changelog": [
+    {
+      "version": "0.78.26",
+      "changes": [
+        "Framework moved to the devkit-infra GitHub organisation: devkit v0.40.0 (`github.com/devkit-infra/devkit`) and kit-common v0.85.0 (`github.com/devkit-infra/devkit-common`). Run `devkit self-update`, then `devkit update` in the project root so every service and `kit-common/` switch together; `post_update` automatically rewrites `github.com/sezznaw/devkit-common` imports in service `.go` files and `go.mod`, and devkit v0.40.0 migrates `~/.devkit/config.yaml` and `kit-common/` git remotes."
+      ],
+      "action": [
+        "Only if the project maintains its own shared `lib/` (or `common/`) Go module that imports `devkit-common`: update its imports and `go.mod` from `github.com/sezznaw/devkit-common` to `github.com/devkit-infra/devkit-common@v0.85.0` together with running `devkit update` across the project."
+      ]
+    },
     {
       "version": "0.78.25",
       "changes": [

@@ -9,7 +9,7 @@ The template registry consumed by the `devkit` CLI (sibling checkout at
 authoritative in `../devkit/docs/registry.md`; read that before editing.
 There are two components, both whole-project templates: `kitex-service`
 behind `devkit ngs` (RPC) and `hertz-service` behind `devkit nas` (HTTP API) (the early `logger` and `grpc` components were removed; shared
-code lives in the Go module `github.com/sezznaw/devkit-common`, checked out
+code lives in the Go module `github.com/devkit-infra/devkit-common`, checked out
 locally at `../devkit-common`).
 
 ## Layout and contract
@@ -194,7 +194,7 @@ common module do you need the file-based module proxy described in
   older than 0.1.8, `{{.CommonVersion}}` still resolves to the value stored at
   creation and would re-pin existing services to the old one.
 - Defaults `CommonModule`/`CommonVersion`/`KitexVersion` must stay in sync
-  with `../devkit-common` (module `github.com/sezznaw/devkit-common`, its go.mod
+  with `../devkit-common` (module `github.com/devkit-infra/devkit-common`, its go.mod
   kitex version and latest tag). Releasing a new common version therefore
   means a new `kitex-service` version here too. `IdlRepo` and
   `GoPrivate` are filled by ngs from the project's devkit.yaml; the CI

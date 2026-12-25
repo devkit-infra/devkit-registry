@@ -40,7 +40,7 @@ check-tools:
 ## gen: generate kitex_gen/ from the IDLs (run after every IDL change)
 gen: check-tools
 	@# Framework files and generated code are read-only in the editor (devkit lock); the generators must be able to overwrite them.
-	@if [ -z "$$CI" ]; then go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lock --unlock -q; fi
+	@if [ -z "$$CI" ]; then go run github.com/devkit-infra/devkit@$(DEVKIT_VERSION) lock --unlock -q; fi
 	@# The business codes (idl/errors/*.thrift, one file per domain) become kitex_gen/errcode constants in every service.
 	@for f in $(IDLS) $$(cd $(IDL_DIR) && ls errors/*.thrift 2>/dev/null); do \
 		echo ">> kitex $$f"; \
@@ -77,7 +77,7 @@ gen: check-tools
 	@# generations and the gate stays off; make lint (rule idl-deps) then says to run make gen and commit idl.deps.
 	@if [ -f idl.deps ]; then cp idl.deps cmd/$(SERVICE)/idl.deps; else echo "# idl.deps missing: run make gen on your machine and commit idl.deps" > cmd/$(SERVICE)/idl.deps; fi
 	@# Lock again: read-only in the IDE, like a library in the module cache. devkit lock --unlock to undo; lint still checks.
-	@if [ -z "$$CI" ]; then go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lock -q; fi
+	@if [ -z "$$CI" ]; then go run github.com/devkit-infra/devkit@$(DEVKIT_VERSION) lock -q; fi
 
 build:
 	CGO_ENABLED=0 go build -o bin/$(SERVICE) ./cmd/$(SERVICE)
@@ -120,7 +120,7 @@ test:
 ## CI has no go.work and builds what go.mod says. Vetting what CI builds catches a go.mod left behind before the push.
 lint:
 	GOWORK=off go vet -mod=mod ./...
-	go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lint --idl $(IDL_DIR)
+	go run github.com/devkit-infra/devkit@$(DEVKIT_VERSION) lint --idl $(IDL_DIR)
 
 ## vuln: the known vulnerabilities this service's code can reach, in its dependencies and in the standard library
 ## (govulncheck; it needs the network, which is why it is not part of make lint; CI runs it). A finding in a dependency:

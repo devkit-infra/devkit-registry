@@ -56,7 +56,7 @@ check-tools:
 ## for Thrift's binary codec, nor for the old apache/thrift library it needs.
 gen: check-tools
 	@# Framework files and generated code are read-only in the editor (devkit lock); the generators must be able to overwrite them.
-	@if [ -z "$$CI" ]; then go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lock --unlock -q; fi
+	@if [ -z "$$CI" ]; then go run github.com/devkit-infra/devkit@$(DEVKIT_VERSION) lock --unlock -q; fi
 	@# One hz run per domain file (a file that declares a service): handler/<domain>/, router/<domain>/.
 	@# Shortest name first: hz looks for "<domain>.Register(r)" in router/register.go by substring, so a
 	@# domain that is a suffix of one generated before it (announcement after agentannouncement) fails as
@@ -109,7 +109,7 @@ gen: check-tools
 	@GOWORK=off go run -mod=mod {{.CommonModule}}/cmd/apidoc -dir $(IDL_DIR)/$(API_IDL_DIR) -out cmd/$(SERVICE)/openapi.yaml \
 		-version "$$(git describe --tags --always --dirty 2>/dev/null || echo dev)"
 	@# Lock again: read-only in the IDE, like a library in the module cache. devkit lock --unlock to undo; lint still checks.
-	@if [ -z "$$CI" ]; then go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lock -q; fi
+	@if [ -z "$$CI" ]; then go run github.com/devkit-infra/devkit@$(DEVKIT_VERSION) lock -q; fi
 
 build:
 	CGO_ENABLED=0 go build -o bin/$(SERVICE) ./cmd/$(SERVICE)
@@ -147,7 +147,7 @@ test:
 ## CI has no go.work and builds what go.mod says. Vetting what CI builds catches a go.mod left behind before the push.
 lint:
 	GOWORK=off go vet -mod=mod ./...
-	go run github.com/sezznaw/devkit@$(DEVKIT_VERSION) lint --idl $(IDL_DIR)
+	go run github.com/devkit-infra/devkit@$(DEVKIT_VERSION) lint --idl $(IDL_DIR)
 
 ## vuln: the known vulnerabilities this service's code can reach, in its dependencies and in the standard library
 ## (govulncheck; it needs the network, which is why it is not part of make lint; CI runs it). A finding in a dependency:

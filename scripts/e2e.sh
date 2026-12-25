@@ -43,7 +43,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-installer=https://raw.githubusercontent.com/sezznaw/devkit/main/install.sh
+installer=https://raw.githubusercontent.com/devkit-infra/devkit/main/install.sh
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 for t in git go make curl python3; do command -v "$t" >/dev/null 2>&1 || fail "$t is needed to run this test"; done
