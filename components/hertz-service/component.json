@@ -145,13 +145,21 @@
         "devkit-common v0.86.0 removes the former project-specific defaults for authentication and service identity. When the corresponding feature is enabled, including through IDENTITY_CHECK or SERVICE_IDENTITY, the service fails at start if auth.issuer, identity.issuer, service_identity.dir or service_identity.audience is missing.",
         "New services write an issuer generated from the project name into every environment's configuration. The AuthIssuer variable overrides it. Update devkit before creating new services; an older devkit writes an empty issuer that must be supplied through AUTH_JWT_ISSUER.",
         "GitHub and GitLab CI run scripts/check-local-replace.go and reject committed go.mod replace directives that point to local paths. Local development continues to use the project's go.work.",
+        "devkit-common v0.86.0 serves /healthz (liveness) and /readyz (readiness) on the metrics port and on the HTTP port. Readiness checks enabled MySQL, Redis and Kafka within 500ms; Kafka affects readiness only with kafka.critical: true (default false). /readyz returns 503 before startup completes and immediately on a termination signal.",
+        "shutdown.deregister_wait (default 3s) now also applies when Nacos is disabled or the service does not register. The metrics port remains available until all shutdown hooks finish.",
+        "A normal shutdown waits for shutdown.deregister_wait even when deregistering from Nacos fails.",
+        "The Kubernetes probe example in conf/README.md uses the metrics port, matching the Helm chart; use the HTTP service port when metrics are disabled.",
         "Issuer values in authx and kitexx identity, including environment fallbacks, have surrounding whitespace removed.",
-        "set-org.sh --all fails before writing when devkit-registry components declare different owners."
+        "set-org.sh --all fails before writing when devkit-registry components declare different owners.",
+        "Default metrics-port probes send Content-Type and Cache-Control headers and omit the response body for HEAD requests."
       ],
       "action": [
         "Before deploying, edit conf/local.yaml, conf/dev.yaml, conf/uat.yaml and conf/prod.yaml (devkit update does not rewrite them). Use the same issuer in the authentication service, gateways and RPC services:\nauth:\n  issuer: \"shop\"\nidentity:\n  issuer: \"shop\"\nservice_identity:\n  dir: /var/run/secrets/shop\n  audience: \"shop-rpc\"\nMerge these keys into existing sections; do not add duplicate top-level sections. Set service_identity.dir on callers as well, including gateways whose own service identity check is off.",
         "Alternatively, set AUTH_JWT_ISSUER, SERVICE_IDENTITY_DIR and SERVICE_IDENTITY_AUDIENCE on every deployment before rolling out; explicit configuration wins. Check deployments that enable IDENTITY_CHECK or SERVICE_IDENTITY through the environment. To preserve existing tokens and mounts, explicitly set the previous values: sportsbook, /var/run/secrets/sportsbook and sportsbook-rpc.",
-        "Remove local replace directives from go.mod (go mod edit -dropreplace=<module>), publish the shared library with a version tag, and require that version (go get <module>@v1.0.0). For private modules set GOPRIVATE, or go_private: true in the project's devkit.yaml. Keep local development in the project's go.work."
+        "Remove local replace directives from go.mod (go mod edit -dropreplace=<module>), publish the shared library with a version tag, and require that version (go get <module>@v1.0.0). For private modules set GOPRIVATE, or go_private: true in the project's devkit.yaml. Keep local development in the project's go.work.",
+        "Add the Kubernetes startupProbe, livenessProbe and readinessProbe from conf/README.md to your deployment. Optional: to remove the service from traffic when Kafka is unavailable, merge into the existing kafka section of conf/<env>.yaml:\nkafka:\n  critical: true\nTo disable the draining wait, set shutdown.deregister_wait: 0s.",
+        "If this API service defines its own GET or HEAD /healthz or /readyz route, remove that route or rename it: hertzx.New now registers these framework probes.",
+        "If you maintain your own Kubernetes probes, point startupProbe, livenessProbe and readinessProbe at port: metrics when metrics.enabled is true, or at the HTTP service port when metrics are disabled."
       ]
     },
     {

@@ -95,7 +95,7 @@ log:
 log_level_data_id: ""         # Nacos data id whose content is the log level; "" = off
 
 shutdown:
-  deregister_wait: 3s         # keep serving this long after leaving Nacos; 0s = off
+  deregister_wait: 3s         # keep serving while draining, with or without Nacos; 0s = off
   drain_timeout: 15s          # time for in-progress requests to finish
 ```
 
@@ -119,7 +119,7 @@ shutdown:
 | `log.sampling` | off |
 | `log.buffer` | off |
 | `log_level_data_id` | none |
-| `shutdown.deregister_wait` | `3s` |
+| `shutdown.deregister_wait` | `3s`; applies with or without Nacos |
 | `shutdown.drain_timeout` | `15s` |
 | `otel.endpoint` | empty (off) |
 | `otel.sample_ratio` | `1.0` (lower in high-volume production; incoming `X-Trace-Id` without `traceparent` stays sampled) |
@@ -134,6 +134,7 @@ shutdown:
 | `redis.source` | `static` |
 | `redis.addr` | `127.0.0.1:6379` |
 | `kafka.enabled` | `false` |
+| `kafka.critical` | `false`; `true` = `/readyz` returns 503 when Kafka does not answer |
 | `kafka.max_retries` | `3` |
 | `centrifugo.enabled` | `false` |
 | `centrifugo.token_ttl` | `24h` |
@@ -372,13 +373,70 @@ if level > app.Dyn.Get().Battle.MaxLevel { // always the version in effect
   file `conf/nacos/{{.Service}}.yaml`, and saving it counts as a change, so the
   above can be tried without a Nacos. `log_level_data_id` works the same way.
 
+## Liveness and readiness probes
+
+The metrics port (`metrics.enabled: true`, default `9091`) serves two probes:
+
+- `/healthz` (liveness) returns 200 until every shutdown hook has finished. It
+  does not check external services, so a database outage does not restart the pod.
+- `/readyz` (readiness) returns 503 before startup completes and from the moment
+  a termination signal arrives. While serving, it checks the enabled MySQL,
+  Redis and Kafka concurrently, with 500ms for all checks together. MySQL or
+  Redis failure returns 503. Kafka failure is reported as `degraded` and keeps
+  the service ready unless `kafka.critical: true`.
+
+The example below uses the metrics port, like the Helm chart. The metrics port
+remains available until all shutdown hooks finish. The HTTP service serves the
+same probes on `service.addr` as well; when `metrics.enabled` is false, set the
+port of all three probes to `service` (the HTTP port `{{.Port}}`). GET and HEAD
+`/healthz` and `/readyz` are reserved by the framework and bypass gateway
+login, rate limiting, tenant, device and edge checks.
+
+Kubernetes example (adjust the ports if the configuration changes them):
+
+```yaml
+spec:
+  terminationGracePeriodSeconds: 60
+  containers:
+    - name: {{.Service}}
+      ports:
+        - name: service
+          containerPort: {{.Port}}
+        - name: metrics
+          containerPort: 9091
+      startupProbe:
+        httpGet:
+          path: /readyz
+          port: metrics
+        periodSeconds: 5
+        timeoutSeconds: 2
+        failureThreshold: 60
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: metrics
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
+      readinessProbe:
+        httpGet:
+          path: /readyz
+          port: metrics
+        periodSeconds: 2
+        timeoutSeconds: 1
+        failureThreshold: 1
+        successThreshold: 1
+```
+
 ## Graceful stop
 
-On SIGINT or SIGTERM the service: (1) deregisters from Nacos, (2) keeps serving
-for `deregister_wait` so callers refresh their instance lists, (3) closes the
-listener and lets requests in progress finish for up to `drain_timeout`,
-(4) runs the `hertzx.OnShutdown` hooks. Keep `deregister_wait + drain_timeout`
-below the platform's kill timeout (Kubernetes: 30s by default).
+On SIGINT or SIGTERM the service: (1) makes `/readyz` return 503 and deregisters
+from Nacos, (2) keeps serving for `deregister_wait` so callers and load balancers
+notice, whether or not Nacos is enabled and even if deregistration fails, (3) closes the listener and lets
+requests in progress finish for up to `drain_timeout`, (4) runs the
+`hertzx.OnShutdown` hooks. The metrics port stays available until all shutdown
+hooks finish. Keep `deregister_wait + drain_timeout` plus teardown time below
+the platform's kill timeout (Kubernetes: 30s by default).
 
 ## Your own settings
 

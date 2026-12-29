@@ -89,7 +89,7 @@ log:
 log_level_data_id: ""         # 内容为日志级别的 Nacos 配置，留空关闭
 
 shutdown:
-  deregister_wait: 3s         # 注销后继续服务的时长，0s 关闭
+  deregister_wait: 3s         # 排空期间继续服务的时长，未启用 Nacos 也生效；0s 关闭
   drain_timeout: 15s          # 处理中的请求最多还能执行多久
 ```
 
@@ -113,7 +113,7 @@ shutdown:
 | `log.sampling` | 关闭 |
 | `log.buffer` | 关闭 |
 | `log_level_data_id` | 无 |
-| `shutdown.deregister_wait` | `3s` |
+| `shutdown.deregister_wait` | `3s`；启用或未启用 Nacos 都生效 |
 | `shutdown.drain_timeout` | `15s` |
 | `otel.endpoint` | 空（关闭） |
 | `otel.sample_ratio` | `1.0`（高流量生产按采集端压力调低；仅带 `X-Trace-Id` 进入的请求保持已采样） |
@@ -128,6 +128,7 @@ shutdown:
 | `redis.source` | `static` |
 | `redis.addr` | `127.0.0.1:6379` |
 | `kafka.enabled` | `false` |
+| `kafka.critical` | `false`；`true` = Kafka 无响应时 `/readyz` 返回 503 |
 | `kafka.max_retries` | `3` |
 | `centrifugo.enabled` | `false` |
 | `centrifugo.token_ttl` | `24h` |
@@ -340,12 +341,67 @@ if level > app.Dyn.Get().Battle.MaxLevel { // 永远是当前生效的版本
   `conf/nacos/{{.Service}}.yaml`，保存文件就相当于一次变更，所以以上行为不需要
   Nacos 也能试。`log_level_data_id` 同理。
 
+## 存活与就绪探针
+
+指标端口（`metrics.enabled: true`，默认 `9091`）提供两个探针：
+
+- `/healthz`（存活）：在全部退出钩子执行完毕前返回 200。它不检查外部服务，
+  因此数据库故障不会导致 Pod 重启。
+- `/readyz`（就绪）：启动完成前，以及收到终止信号之后，返回 503。服务运行期间，
+  它并发检查已启用的 MySQL、Redis 和 Kafka，所有检查合计限时 500ms。
+  MySQL 或 Redis 故障时返回 503。Kafka 故障时报告 `degraded`，服务仍保持就绪，
+  除非设置了 `kafka.critical: true`。
+
+下面的示例与 Helm chart 一样使用指标端口。指标端口会保持可用，直到全部退出钩子执行完毕。
+HTTP 服务也会在 `service.addr` 上提供相同的探针；当 `metrics.enabled` 为 false 时，
+将三个探针的端口都改为 `service`（HTTP 端口 `{{.Port}}`）。
+GET 和 HEAD 的 `/healthz`、`/readyz` 由框架保留，
+不经过网关的登录、限流、租户、设备及边缘入口检查。
+
+Kubernetes 示例（配置修改了端口时，请同步调整）：
+
+```yaml
+spec:
+  terminationGracePeriodSeconds: 60
+  containers:
+    - name: {{.Service}}
+      ports:
+        - name: service
+          containerPort: {{.Port}}
+        - name: metrics
+          containerPort: 9091
+      startupProbe:
+        httpGet:
+          path: /readyz
+          port: metrics
+        periodSeconds: 5
+        timeoutSeconds: 2
+        failureThreshold: 60
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: metrics
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
+      readinessProbe:
+        httpGet:
+          path: /readyz
+          port: metrics
+        periodSeconds: 2
+        timeoutSeconds: 1
+        failureThreshold: 1
+        successThreshold: 1
+```
+
 ## 优雅退出
 
-收到 SIGINT 或 SIGTERM 后，服务会：（1）从 Nacos 注销；（2）继续服务
-`deregister_wait`，让调用方刷新实例列表；（3）关闭监听，等待处理中的请求完成，
-最多 `drain_timeout`；（4）执行 `hertzx.OnShutdown` 注册的钩子。
-`deregister_wait + drain_timeout` 要小于部署平台的强杀超时（Kubernetes 默认 30 秒）。
+收到 SIGINT 或 SIGTERM 后，服务会：（1）让 `/readyz` 返回 503，并从 Nacos 注销；
+（2）继续服务 `deregister_wait`，让调用方和负载均衡察觉，未启用 Nacos 或从 Nacos 注销失败时也会等待；
+（3）关闭监听，等待处理中的请求完成，最多 `drain_timeout`；
+（4）执行 `hertzx.OnShutdown` 注册的钩子。指标端口保持可用，直到全部退出钩子执行完毕。
+`deregister_wait + drain_timeout` 加上清理时间要小于部署平台的强杀超时
+（Kubernetes 默认 30 秒）。
 
 ## 增加你自己的配置
 

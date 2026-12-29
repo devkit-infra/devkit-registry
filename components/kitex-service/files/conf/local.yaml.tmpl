@@ -188,13 +188,13 @@ log:
   stacktrace: error
 
 # Graceful stop, triggered by SIGINT (Ctrl+C) or SIGTERM. The order is:
-#   1. deregister from Nacos
+#   1. make /readyz return 503, then deregister from Nacos (if enabled)
 #   2. keep serving for deregister_wait, so callers notice and stop sending
 #   3. close the listener, let requests in progress finish (up to drain_timeout)
 #   4. run the kitexx.OnShutdown hooks (close database, Redis, ...)
 #
 # 优雅退出，由 SIGINT（Ctrl+C）或 SIGTERM 触发。顺序是：
-#   1. 从 Nacos 注销
+#   1. 让 /readyz 返回 503，然后从 Nacos 注销（启用时）
 #   2. 继续服务 deregister_wait 这么久，让调用方察觉并停止发送请求
 #   3. 关闭监听，等待处理中的请求完成（最多 drain_timeout）
 #   4. 执行 kitexx.OnShutdown 注册的钩子（关闭数据库、Redis 等）
@@ -252,6 +252,13 @@ redis:
 # Kafka（Redpanda）。默认关。本机用项目的一键环境（local/local.sh up --full），9092。
 kafka:
   enabled: false
+  # critical: true makes /readyz return 503 when Kafka does not answer.
+  # Default false: Kafka is still checked, and a failure is reported as
+  # degraded while the service keeps taking traffic.
+  #
+  # critical: true 表示 Kafka 无响应时 /readyz 返回 503。
+  # 默认 false：仍会检查 Kafka，失败时报告 degraded，服务继续接收流量。
+  critical: false
   # source: static
   # brokers: ["127.0.0.1:9092"]
   # Outbox: an event written with PublishTx inside a database transaction is

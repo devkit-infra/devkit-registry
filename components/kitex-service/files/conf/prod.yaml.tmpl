@@ -142,9 +142,13 @@ shutdown:
   # How long to keep serving after leaving Nacos. Callers cache the instance list
   # and Nacos needs a moment to push the change; without this wait every rolling
   # deploy produces a short burst of connection errors on the caller side.
+  # /readyz returns 503 as soon as the termination signal arrives. The wait also
+  # applies without Nacos, so Kubernetes can remove the instance from traffic.
   #
   # 从 Nacos 注销后继续服务多久。调用方会缓存实例列表，Nacos 推送变更也需要时间；
   # 没有这段等待，每次滚动发布调用方都会出现一小段连接错误。
+  # 收到终止信号后 /readyz 立即返回 503。未启用 Nacos 时也会等待，
+  # 让 Kubernetes 有时间停止向该实例发送流量。
   deregister_wait: 3s
 
   # How long requests already in progress get to finish. Set it above your
@@ -227,6 +231,13 @@ redis:
 # 本租户 kind 为 kafka 的那一行。
 kafka:
   enabled: false
+  # critical: true makes /readyz return 503 when Kafka does not answer.
+  # Default false: Kafka is still checked, and a failure is reported as
+  # degraded while the service keeps taking traffic.
+  #
+  # critical: true 表示 Kafka 无响应时 /readyz 返回 503。
+  # 默认 false：仍会检查 Kafka，失败时报告 degraded，服务继续接收流量。
+  critical: false
   # source: platform
   # role: tenant
   # max_retries: 3          # a failing handler is retried this often, then the message goes to <topic>.dlq
