@@ -145,6 +145,8 @@ shutdown:
 | `s3.public_endpoint` | `s3.endpoint` |
 | `s3.public_url` | `<s3.public_endpoint>/<s3.public_bucket>` |
 | `s3.timeout` | `30s` |
+| `tenant.dynamic` | `false`；`true` = 为每个请求解析租户，见[动态租户](#动态租户) |
+| `tenant.domains` | 无；仅用于 `conf/local.yaml`，开启 `tenant.dynamic` 时必填：域名到租户 ID |
 | `auth.enabled` | `false` |
 | `auth.issuer` | `auth.enabled` 时必填；留空取 `AUTH_JWT_ISSUER`；新服务写入项目名 |
 | `identity.mode` | `off`（log、enforce）；留空取 `IDENTITY_CHECK` |
@@ -166,6 +168,83 @@ shutdown:
 | `callbacks.enabled` / `callbacks.addr` | `false` / service port + 1 |
 | `callbacks.max_body_bytes` / `callbacks.read_timeout` | 4 MiB（启动时打一条 Warn） / `3m` |
 | `providers.<name>.breaker_failures` / `breaker_open_for` | `5` / `30s` |
+
+## 动态租户
+
+`tenant.dynamic` 默认关闭：部署只服务 `TENANT_CODE` 指定的一个租户。要让共享部署
+服务多个租户，请在所有网关和 RPC 服务中设为 `true`。修改此开关需要重启。
+
+网关只根据 HTTP `Host` 请求头解析租户，会把主机名转为小写，并去掉端口和末尾的点。
+请求体或查询参数中的租户参数，以及 `X-Forwarded-Host` 等请求头，都不会决定租户。
+未知域名返回 403。`/healthz` 和 `/readyz` 不需要租户域名。
+反向代理必须转发原始的 `Host`。
+
+本地由框架每秒读取 `conf/local.yaml` 中的 `tenant.domains`。请给网关和本地所有
+RPC 服务配置相同的映射：
+
+```yaml
+tenant:
+  dynamic: true
+  domains:
+    a.localhost: tenant_a
+    b.localhost: tenant_b
+```
+
+部署环境和接管模式下，启动前先在 `nacos:` 指定的命名空间和分组中创建独立的 Nacos
+配置 `tenant-domains.yaml`（所有服务必须使用相同的命名空间和分组）：
+
+```yaml
+domains:
+  a.example.com: tenant_a
+  b.example.com: tenant_b
+```
+
+租户 ID 为 1 到 64 个字母、数字、`_`、`.` 或 `-`，以字母或数字开头。不支持通配域名。
+映射缺失、为空、格式错误或 Nacos 不可用时，服务拒绝启动。
+部署环境中 `registry_disabled: true` 不能与动态租户同时使用。
+
+运行时映射变为空或被删除，会清空快照：业务请求和 `/readyz` 返回 503，直到收到有效映射。
+格式错误的更新会被拒绝并记录警告，保留之前的映射。Nacos 断开时，服务记录警告并继续使用
+最后一份有效映射。变更通过 Nacos 通知送达；框架另外每 5 秒读取一次配置。
+
+RPC 服务需要设置 `service_identity.mode: enforce`（或 `log`），以及
+`identity.public_keys` 和 `identity.issuer`（或 `auth:` 中的密钥）。所有调用方，
+包括网关，都需要设置 `service_identity.dir` 来发送服务令牌。匿名调用、后台任务和
+消费者发出的调用必须来自已验证的服务。无论 `identity.mode` 是什么，网关和每个
+RPC 服务都会检查用户令牌是否属于请求的租户。
+
+仅在本地环境（`APP_ENV=local` 或未设置）且非接管模式下，RPC 服务可以在没有
+`service_identity` 时启动。此时会记录警告，仍会校验用户令牌，并继续拒绝未经验证的
+调用方发出的、不带用户令牌的调用。
+
+无法从 Nacos 回读变更时，严格的 `nacosx.Client.WatchRaw` 订阅者会收到错误通知，
+同一 data id 的普通 `OnChange` 订阅者仍会收到推送的内容。
+
+启用 Kafka 和 MySQL 时，outbox 需要 `outbox.tenant_id`。local 和 dev 会自动添加；
+uat 和 prod 请在开启此模式前执行 SQL 迁移：
+
+```sql
+ALTER TABLE outbox
+  ADD COLUMN tenant_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'tenant of the request that queued the event (dynamic tenants)' AFTER event_type;
+```
+
+静态模式既不写入也不读取 `outbox.tenant_id`。切换到动态租户前，请排空 outbox，
+或为所有未发送记录回填 `tenant_id`；动态消费者会把没有租户的事件送入死信队列。
+
+处理器通过 `kitexx.TenantID(ctx)` 读取租户。认证服务验证凭据后，调用
+`issuer.LoginTenant(ctx, kitexx.TenantID(ctx), realm, uid)` 签发令牌。维护域名的
+后台在保存后，用完整映射调用 `rt.SyncTenantDomains(ctx, domains)`。
+定时任务使用 `kitexx.ForEachTenant(ctx, fn)`；管理员使用
+`kitexx.AdminTenantContext(ctx, target, allowedTenantIDs)`。详见 devkit-common
+的 README。
+
+管理员的每个目标租户，包括自己的租户，都必须列在 `allowedTenantIDs` 中。
+跨租户调用会移除管理员的用户身份和令牌，并使用服务身份，因此 RPC 方法必须允许服务调用。
+`kitexx.AdminAuditFromContext(ctx)` 返回管理员及原租户和目标租户，仅用于当前进程内的审计。
+动态模式下，`hertzx.PermissionCache.Points` 会拒绝缺少租户的请求，或身份属于其他租户的请求。
+
+数据库连接仍在启动时选定：动态租户共享这些连接，因此业务查询必须按
+`kitexx.TenantID(ctx)` 过滤。
 
 ## 身份配置与升级到 devkit-common v0.86.0
 

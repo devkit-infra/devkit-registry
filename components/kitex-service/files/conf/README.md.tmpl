@@ -151,6 +151,8 @@ shutdown:
 | `s3.public_endpoint` | `s3.endpoint` |
 | `s3.public_url` | `<s3.public_endpoint>/<s3.public_bucket>` |
 | `s3.timeout` | `30s` |
+| `tenant.dynamic` | `false`; `true` = resolve a tenant for every request, see [Dynamic tenants](#dynamic-tenants) |
+| `tenant.domains` | none; `conf/local.yaml` only, required there when `tenant.dynamic`: domain to tenant id |
 | `auth.enabled` | `false` |
 | `auth.issuer` | required when `auth.enabled`; empty takes `AUTH_JWT_ISSUER`; new services write the project name |
 | `identity.mode` | `off` (log, enforce); empty takes `IDENTITY_CHECK` |
@@ -172,6 +174,99 @@ shutdown:
 | `callbacks.enabled` / `callbacks.addr` | `false` / service port + 1 |
 | `callbacks.max_body_bytes` / `callbacks.read_timeout` | 4 MiB, with a warning at start / `3m` |
 | `providers.<name>.breaker_failures` / `breaker_open_for` | `5` / `30s` |
+
+## Dynamic tenants
+
+`tenant.dynamic` is off by default: the deployment serves the one tenant of
+`TENANT_CODE`. Set it to `true` in every gateway and RPC service of a shared
+deployment to serve several tenants. Changing this switch needs a restart.
+
+The gateway resolves the tenant from the HTTP `Host` header only. It lowercases
+the host and removes the port and a trailing dot. Tenant parameters in the
+body or query and headers such as `X-Forwarded-Host` do not select a tenant.
+An unknown domain gets 403. `/healthz` and `/readyz` need no tenant domain.
+Reverse proxies must forward the original `Host`.
+
+Locally the framework reads `tenant.domains` from `conf/local.yaml` every
+second. Give the gateway and every local RPC service the same mapping:
+
+```yaml
+tenant:
+  dynamic: true
+  domains:
+    a.localhost: tenant_a
+    b.localhost: tenant_b
+```
+
+In deployed environments, and in takeover mode, create the separate Nacos
+configuration `tenant-domains.yaml` before starting, in the namespace and group
+of `nacos:` (all services must use the same ones):
+
+```yaml
+domains:
+  a.example.com: tenant_a
+  b.example.com: tenant_b
+```
+
+Tenant ids are 1 to 64 letters, digits, `_`, `.` or `-`, starting with a letter
+or digit. Wildcard domains are refused. A service refuses to start when the
+mapping is missing, empty or malformed, or when Nacos is unavailable.
+`registry_disabled: true` cannot be combined with dynamic tenants in a deployed
+environment.
+
+At runtime, an empty or deleted mapping clears the snapshot: business requests
+and `/readyz` return 503 until a valid mapping arrives. A malformed update is
+rejected with a warning and the previous mapping stays. When Nacos disconnects,
+the service warns and keeps the last valid mapping. Changes arrive through
+Nacos notifications; the framework also reads the configuration every 5 seconds.
+
+RPC servers need `service_identity.mode: enforce` (or `log`) and
+`identity.public_keys` with `identity.issuer` (or the keys of `auth:`). Every
+caller, gateways included, needs `service_identity.dir` to send its service
+token. Anonymous calls, background jobs and consumers must come from a verified
+calling service. The gateway and every RPC server always check that the user's
+token belongs to the request's tenant, whatever `identity.mode` says.
+
+Only in the local environment (`APP_ENV=local` or unset) and outside takeover
+mode, an RPC server may start without `service_identity`. It logs a warning,
+still verifies user tokens, and still refuses calls from unverified callers that
+carry no user token.
+
+When a change cannot be read back from Nacos, strict `nacosx.Client.WatchRaw`
+subscribers are notified of the error, while ordinary `OnChange` subscribers of
+the same data id still receive the pushed content.
+
+With Kafka and MySQL, the outbox needs `outbox.tenant_id`. Local and dev add it
+automatically; in uat and prod run a SQL migration before enabling the mode:
+
+```sql
+ALTER TABLE outbox
+  ADD COLUMN tenant_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'tenant of the request that queued the event (dynamic tenants)' AFTER event_type;
+```
+
+Static mode neither writes nor reads `outbox.tenant_id`. Before switching to
+dynamic tenants, drain the outbox or backfill `tenant_id` of every unsent row;
+dynamic consumers send events without a tenant to the dead-letter queue.
+
+Handlers read `kitexx.TenantID(ctx)`. The authentication service issues tokens
+with `issuer.LoginTenant(ctx, kitexx.TenantID(ctx), realm, uid)` after checking
+the credentials. A backend that maintains domains calls
+`rt.SyncTenantDomains(ctx, domains)` with the complete mapping after saving.
+Jobs use `kitexx.ForEachTenant(ctx, fn)`; administrators use
+`kitexx.AdminTenantContext(ctx, target, allowedTenantIDs)`. See the
+devkit-common README for details.
+
+Every administrator target, including the administrator's own tenant, must be
+listed in `allowedTenantIDs`. A cross-tenant call removes the administrator's
+user identity and token and uses the service identity, so the RPC method must
+allow service calls. `kitexx.AdminAuditFromContext(ctx)` returns the
+administrator and both tenants for auditing within the current process only.
+With dynamic tenants, `hertzx.PermissionCache.Points` refuses a missing tenant
+or an identity that belongs to another tenant.
+
+Database connections are still chosen at
+start-up: dynamic tenants share them, so business queries must filter by
+`kitexx.TenantID(ctx)`.
 
 ## Identity settings and upgrading to devkit-common v0.86.0
 

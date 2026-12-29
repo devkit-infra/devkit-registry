@@ -12,6 +12,10 @@ repository: devkit reads it through the GitHub API (raw files and tag tarballs).
 | `kitex-service` | see `registry.json` | Whole Kitex (Thrift) service project: Nacos, logging, config, codegen Makefile (kitex for the IDLs in `idl.mk` and for `errors/*.thrift`, `errgen` for the error messages, `devkit lock` around it), CI for GitHub Actions and GitLab CI, Dockerfile; `handler/{handler,codes}.go`, `repo/`, `app/{app,jobs,verify}.go` as the service's own files. This is what `devkit ngs` generates. |
 | `hertz-service` | see `registry.json` | Whole API (HTTP) service project on Hertz: the IDL is a directory (`idl/<service>/docs.thrift` + one `<domain>.thrift` per domain), the Makefile runs `hz` once per domain file and `apidoc -dir` for the merged OpenAPI document, `handler/<domain>/` per domain (`handler/system/` to start), Kitex clients for the RPC services behind it, and the same Nacos, logging, config, CI and Dockerfile as an RPC service. This is what `devkit nas` generates. |
 
+Both templates include optional dynamic tenants (`tenant.dynamic`, default `false`).
+The generated `conf/README.md` and `conf/README.zh-CN.md` describe the local
+domain mapping and the Nacos configuration `tenant-domains.yaml`.
+
 ## Layout
 
 ```
