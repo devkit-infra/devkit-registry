@@ -408,11 +408,13 @@ centrifugo:
 
 # Object storage, off by default. Locally: docker run -d -p 8333:8333 chrislusf/seaweedfs server -s3
 # then create the bucket once (any S3 client). source static points at it.
+# cdn.lines: optional signed CDN lines for rt.S3.SignedURL; see conf/README.md.
 #
 # 对象存储，默认关。本机：local/local.sh up --full 起 SeaweedFS（8333）并建好两个桶；没有 infra 时
 # docker run -d -p 8333:8333 chrislusf/seaweedfs server -s3，再用任意 S3 客户端建桶。
 # 两个桶一条规矩：私密文件（证件、凭证、导出）在 bucket，用 rt.S3.PresignGet 给临时链接；
 # 公开文件（头像、banner、logo）在 public_bucket，用 rt.S3.Public().URL(key) 给固定地址。库里只存 key，不存 URL。
+# cdn.lines：可选的 CDN 签名线路，供 rt.S3.SignedURL 使用；详见 conf/README.zh-CN.md。
 s3:
   enabled: false
   # source: static
@@ -423,6 +425,19 @@ s3:
   # public_url: ""                             # 公开桶前面有 CDN 时填，替代 <public_endpoint>/<public_bucket>
   # access_key: "${S3_ACCESS_KEY_ID:-any}"
   # secret_key: "${S3_SECRET_ACCESS_KEY:-any}"
+  # cdn:
+  #   lines:
+  #     - name: main
+  #       base_url: https://cdn.example.com
+  #       mode: path
+  #       secret_env: CDN_SIGNING_SECRET
+  #       weight: 3
+  #       regions: [cn]
+  #     - name: backup
+  #       base_url: https://cdn-backup.example.com
+  #       mode: query
+  #       secret_env: CDN_BACKUP_SIGNING_SECRET
+  #       backup: true
 
 # Service identity: the calling service proven by the ServiceAccount token every pod carries (the deployment
 # mounts it); callers: then matches the proven name, not the one the caller writes. off (default) / log / enforce (1007).

@@ -72,3 +72,6 @@ make migrate      # apply pending migrations/*.up.sql to the database and exit
   MySQL. Both are optional. See `conf/README.md` (or `conf/README.zh-CN.md`).
 - Sliding window limits: `redisx.NewSlidingLimiter` limits requests by user,
   account or resource. Optional. See `conf/README.md` (or `conf/README.zh-CN.md`).
+- Large files and CDN: `rt.S3.InitMultipart` starts a resumable direct upload;
+  `s3.cdn.lines` enables signed CDN URLs through `rt.S3.SignedURL`. See
+  `conf/README.md` (or `conf/README.zh-CN.md`).

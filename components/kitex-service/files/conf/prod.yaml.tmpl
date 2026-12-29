@@ -385,12 +385,27 @@ centrifugo:
 # stores and reads files under this service's prefix and signs download /
 # upload URLs. source platform: the datasource row of kind s3 (endpoint,
 # bucket, the variables holding the keys), injected by the deployment.
+# cdn.lines: optional signed CDN lines for rt.S3.SignedURL; see conf/README.md.
 #
 # 对象存储（dev 是 SeaweedFS，以后可换任何 S3），默认关；开了 rt.S3 在本服务前缀下存取文件、签下载/上传链接。
 # source platform：数据源表 kind=s3 那行（地址、私密桶、公开桶、对外地址、密钥变量名），由部署注入。
+# cdn.lines：可选的 CDN 签名线路，供 rt.S3.SignedURL 使用；详见 conf/README.zh-CN.md。
 s3:
   enabled: false
   # source: platform
+  # cdn:
+  #   lines:
+  #     - name: main
+  #       base_url: https://cdn.example.com
+  #       mode: path
+  #       secret_env: CDN_SIGNING_SECRET
+  #       weight: 3
+  #       regions: [cn]
+  #     - name: backup
+  #       base_url: https://cdn-backup.example.com
+  #       mode: query
+  #       secret_env: CDN_BACKUP_SIGNING_SECRET
+  #       backup: true
 
 # Service identity: the calling service proven by the ServiceAccount token every pod carries (the deployment
 # mounts it); callers: then matches the proven name, not the one the caller writes. off (default) / log / enforce (1007).
