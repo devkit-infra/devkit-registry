@@ -43,6 +43,8 @@ jobs:
       - name: git auth for private modules
         run: git config --global url."https://x-access-token:${{"{{"}} secrets.ORG_READ_TOKEN {{"}}"}}@github.com/".insteadOf "https://github.com/"
 {{- end}}
+      - name: Reject committed local replace directives
+        run: go run ./scripts/check-local-replace.go
       - run: make tools
       - run: make gen
       - run: go mod tidy

@@ -358,11 +358,16 @@ s3:
 # Service identity: the calling service proven by the ServiceAccount token every pod carries (the deployment
 # mounts it); callers: then matches the proven name, not the one the caller writes. off (default) / log / enforce (1007).
 # Empty takes SERVICE_IDENTITY and SERVICE_IDENTITY_NAMESPACES from the environment.
+# When enabled (also by SERVICE_IDENTITY), dir and audience are required; empty values take
+# SERVICE_IDENTITY_DIR and SERVICE_IDENTITY_AUDIENCE.
 #
 # 服务身份：用每个 Pod 带的 ServiceAccount 令牌（部署挂进来）证明调用方是哪个服务；callers: 按证明出的名字判断，
 # 不再信调用方自己写的服务名。off（默认）/ log / enforce（1007）。不写时取环境变量 SERVICE_IDENTITY、SERVICE_IDENTITY_NAMESPACES。
+# 开启后（包括通过 SERVICE_IDENTITY 开启）必须设置 dir 和 audience；留空时取 SERVICE_IDENTITY_DIR 和 SERVICE_IDENTITY_AUDIENCE。
 # service_identity:
 #   mode: log
+#   dir: /var/run/secrets/shop
+#   audience: "shop-rpc"
 #   namespaces: [shop-dev, shop-dev-provider]
 
 # Identity: the login a call claims (uid / realm in metainfo, written by the caller) is checked against the
@@ -379,6 +384,7 @@ s3:
 # 除非方法在 anonymous 名单里（注册、登录各步、找回密码、公开查询）；声称的 realm 必须是该网关登录的 realm。
 # handler 用 kitexx.LoginUID(ctx) 取登录者，请求体带目标 uid 的共用方法用 kitexx.CheckMemberUID（devkit lint rpc-uid-from-ctx）。
 identity:
+  issuer: {{if .AuthIssuer}}{{printf "%q" .AuthIssuer}}{{else}}"${AUTH_JWT_ISSUER:-}"{{end}}
   # mode: log
   # public_keys: ["${AUTH_JWT_PUBLIC_KEY}"]
   # 网关可以不带登录者调用的方法；其它方法网关必须带已验证的登录者。新服务一般为空（网关只在登录后调它）。
@@ -392,6 +398,7 @@ identity:
 # 其他服务通过 kitexx.UID(ctx) 拿网关传来的身份即可。
 auth:
   enabled: false
+  issuer: {{if .AuthIssuer}}{{printf "%q" .AuthIssuer}}{{else}}"${AUTH_JWT_ISSUER:-}"{{end}}
   # private_key: "${AUTH_JWT_PRIVATE_KEY}"   # 只有认证服务打开：签令牌的 Ed25519 私钥
   # access_ttl: 15m
   # refresh_ttl: 720h

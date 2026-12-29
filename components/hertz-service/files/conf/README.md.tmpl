@@ -148,6 +148,13 @@ shutdown:
 | `s3.timeout` | `30s` |
 | `docs.enabled` | `false` |
 | `auth.enabled` | `false` |
+| `auth.issuer` | required when `auth.enabled`; empty takes `AUTH_JWT_ISSUER`; new services write the project name |
+| `identity.mode` | `off` (log, enforce); empty takes `IDENTITY_CHECK` |
+| `identity.issuer` | required when `identity.mode` is log or enforce; empty takes `AUTH_JWT_ISSUER`; same as `auth.issuer` |
+| `service_identity.mode` | `off` (log, enforce); empty takes `SERVICE_IDENTITY` |
+| `service_identity.dir` | required when service identity is enabled; empty takes `SERVICE_IDENTITY_DIR` |
+| `service_identity.audience` | required when service identity is enabled; empty takes `SERVICE_IDENTITY_AUDIENCE` |
+| `service_identity.issuer` | `https://kubernetes.default.svc.cluster.local` |
 | `auth.realm` | — (member, admin, agent; gateways) |
 | `auth.access_ttl` / `refresh_ttl` | `15m` / `720h` |
 | `auth.single_session` | `true` |
@@ -159,6 +166,33 @@ shutdown:
 | `providers.<name>.auth.type` | none (bearer, basic, hmac-sha256, oauth2, custom) |
 | `providers.<name>.callback.dedupe_ttl` / `max_body` / `verify.max_skew` | `168h` / 1 MiB / `5m` |
 | `providers.<name>.breaker_failures` / `breaker_open_for` | `5` / `30s` |
+
+## Identity settings and upgrading to devkit-common v0.86.0
+
+devkit-common v0.86.0 removed the former project-specific defaults. Before
+deploying this version, set the values below for every enabled feature,
+including checks that the deployment enables with `IDENTITY_CHECK=log|enforce`
+or `SERVICE_IDENTITY=log|enforce`. A missing value stops the service at start.
+Disabled features do not need them. An explicit value in the configuration
+wins over the environment variable.
+
+- `auth.issuer` and `identity.issuer`: the same issuer in the authentication
+  service, every gateway and every RPC service. `AUTH_JWT_ISSUER` supplies
+  either one when it is empty. New services write the project name into all
+  four environment files. Surrounding whitespace is removed from configured
+  issuer values and from the environment variables.
+- `service_identity.dir` and `service_identity.audience`: the projected
+  volume's mount directory and the audience of its `rpc-token`.
+  `SERVICE_IDENTITY_DIR` and `SERVICE_IDENTITY_AUDIENCE` supply them when
+  empty. Set the directory on every caller too, including gateways whose own
+  `service_identity.mode` is off: callers read the token they send from there.
+
+`devkit update` does not rewrite `conf/*.yaml`. Edit every environment file,
+or set the environment variables on all deployments before rolling out the
+new version. To keep existing tokens and mounts working, explicitly set the
+values those deployments used before (formerly `sportsbook`,
+`sportsbook-rpc` and `/var/run/secrets/sportsbook`). Changing the issuer
+invalidates access tokens issued with the previous one.
 
 ## The request log and the trace_id
 

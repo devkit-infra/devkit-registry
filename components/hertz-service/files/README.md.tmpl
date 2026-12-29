@@ -63,6 +63,11 @@ curl 'http://127.0.0.1:{{.Port}}/ping?message=hi'
   registered in the Nacos on it), `dev` (the shared development server), `uat`
   and `prod`. To work from your machine against the development server's Nacos,
   see `register: false` in `conf/local.yaml`; a laptop never registers there.
+- Shared libraries are published as versioned Go modules and required by
+  version in `go.mod`; private ones use `GOPRIVATE`. Use the project's
+  `go.work` for local development. CI runs
+  `go run ./scripts/check-local-replace.go`, which rejects committed local
+  `replace` directives.
 - The rules: how to add an endpoint or a domain, paging, error codes, lint and
   post-deploy checks are in the IDL repository's `AGENTS.md`; the interface
   conventions in its `README.md`; every framework capability in

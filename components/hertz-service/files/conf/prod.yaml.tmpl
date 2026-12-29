@@ -296,6 +296,19 @@ s3:
   enabled: false
   # source: platform
 
+# Service identity: the token this gateway sends to RPC services that check their callers.
+# dir and audience are required when enabled (also by SERVICE_IDENTITY); empty values take
+# SERVICE_IDENTITY_DIR and SERVICE_IDENTITY_AUDIENCE. A caller with mode off still sends the
+# token when dir is configured.
+#
+# 服务身份：本网关发给需要核对调用方的 RPC 服务的令牌。
+# 开启后（包括通过 SERVICE_IDENTITY 开启）必须设置 dir 和 audience；留空时取 SERVICE_IDENTITY_DIR 和 SERVICE_IDENTITY_AUDIENCE。
+# 自身 mode 为 off 的调用方，只要配置了 dir，仍会发送令牌。
+# service_identity:
+#   mode: log
+#   dir: /var/run/secrets/shop
+#   audience: "shop-rpc"
+
 # Login state (authx): this gateway verifies the access tokens of one realm
 # locally plus one Redis read (redis.enabled is required), and protects every
 # endpoint the IDL does not mark `// @public`. The secret is the one ser-auth
@@ -305,6 +318,7 @@ s3:
 # 保护 IDL 里没标 `// @public` 的所有接口。只用公钥验签（EdDSA），签令牌的私钥只在认证服务里。
 auth:
   enabled: true
+  issuer: {{if .AuthIssuer}}{{printf "%q" .AuthIssuer}}{{else}}"${AUTH_JWT_ISSUER:-}"{{end}}
   public_keys: ["${AUTH_JWT_PUBLIC_KEY}"]   # 验签公钥（不保密）；私钥只在认证服务
   realm: member                 # member | admin | agent：本网关服务哪类主体
   access_ttl: 15m

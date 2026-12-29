@@ -30,6 +30,7 @@ default:
     paths: [.go/pkg/mod, .go/bin, .go-build]
   before_script:
     - export PATH="$GOPATH/bin:$PATH"
+    - go run ./scripts/check-local-replace.go
     # Private Go modules on this GitLab (the project's lib/, for one) are fetched with the job
     # token: the netrc covers go's module discovery and the git clone, GOPRIVATE skips the proxy.
     - printf 'machine %s login gitlab-ci-token password %s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN" > ~/.netrc && chmod 600 ~/.netrc

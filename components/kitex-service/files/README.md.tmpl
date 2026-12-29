@@ -47,6 +47,11 @@ make verify       # the post-deploy checks (app/verify.go plus the framework's) 
   deployment turns the list into one Kubernetes CronJob per job; a run is a
   root trace and a log with its `run_id`, locked against overlap and cancelled
   at its timeout.
+- Shared libraries are published as versioned Go modules and required by
+  version in `go.mod`; private ones use `GOPRIVATE`. Use the project's
+  `go.work` for local development. CI runs
+  `go run ./scripts/check-local-replace.go`, which rejects committed local
+  `replace` directives.
 - The rules: how to add a method, a table, an event, a job or a post-deploy
   check is in the IDL repository's `AGENTS.md`; the interface and event
   conventions in its `README.md`; every framework capability in

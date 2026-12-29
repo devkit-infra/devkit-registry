@@ -41,6 +41,13 @@ components/<name>/idl/...           写入项目的 IDL 仓库检出目录
 
 tag 不可变：devkit 会永久缓存每个下载过的版本。不要移动或删除 tag，需要修改时发布新版本。已有的服务通过 `devkit update` 升级到新版本。
 
+## Fork 与共享库
+
+要 fork 框架，请在并列的 `devkit` 仓库中运行 `scripts/set-org.sh --all <owner>`。
+[devkit/docs/forking.zh-CN.md](../devkit/docs/forking.zh-CN.md) 介绍了更改所有者、签名密钥、手动签名和重新发布。
+两个模板的 GitHub 和 GitLab CI 都会拒绝已提交的本地 `replace` 指令；请将共享库作为带版本的模块发布，
+私有模块使用 `GOPRIVATE`。本地开发使用 `go.work`。
+
 ## 升级 Kitex 版本
 
 所有服务使用同一个 Kitex 版本，所以只在一处、按顺序升级：

@@ -49,6 +49,15 @@ Tags are immutable: devkit caches every downloaded version forever. Never move
 or delete a tag; publish a new version instead. Existing services pick the new
 version up with `devkit update`.
 
+## Forking and shared libraries
+
+To fork the framework, run `scripts/set-org.sh --all <owner>` from the sibling
+`devkit` checkout. [devkit/docs/forking.md](../devkit/docs/forking.md) describes
+the owner change, signing key, manual signing and republishing.
+Both templates reject committed local `replace` directives in GitHub and
+GitLab CI; publish shared libraries as versioned modules and use `GOPRIVATE`
+for private ones. Local development uses `go.work`.
+
 ## Raising the Kitex version
 
 Every service uses the same Kitex, so it is raised in one place and in order:

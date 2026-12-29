@@ -143,6 +143,13 @@ shutdown:
 | `s3.public_url` | `<s3.public_endpoint>/<s3.public_bucket>` |
 | `s3.timeout` | `30s` |
 | `auth.enabled` | `false` |
+| `auth.issuer` | `auth.enabled` 时必填；留空取 `AUTH_JWT_ISSUER`；新服务写入项目名 |
+| `identity.mode` | `off`（log、enforce）；留空取 `IDENTITY_CHECK` |
+| `identity.issuer` | `identity.mode` 为 log 或 enforce 时必填；留空取 `AUTH_JWT_ISSUER`；须与 `auth.issuer` 相同 |
+| `service_identity.mode` | `off`（log、enforce）；留空取 `SERVICE_IDENTITY` |
+| `service_identity.dir` | 开启服务身份时必填；留空取 `SERVICE_IDENTITY_DIR` |
+| `service_identity.audience` | 开启服务身份时必填；留空取 `SERVICE_IDENTITY_AUDIENCE` |
+| `service_identity.issuer` | `https://kubernetes.default.svc.cluster.local` |
 | `auth.realm` | — (member, admin, agent; gateways) |
 | `auth.access_ttl` / `refresh_ttl` | `15m` / `720h` |
 | `auth.single_session` | `true` |
@@ -156,6 +163,25 @@ shutdown:
 | `callbacks.enabled` / `callbacks.addr` | `false` / service port + 1 |
 | `callbacks.max_body_bytes` / `callbacks.read_timeout` | 4 MiB（启动时打一条 Warn） / `3m` |
 | `providers.<name>.breaker_failures` / `breaker_open_for` | `5` / `30s` |
+
+## 身份配置与升级到 devkit-common v0.86.0
+
+devkit-common v0.86.0 删除了原先特定项目的默认值。部署此版本前，要为每个已开启的功能
+设置下面的值，包括部署时通过 `IDENTITY_CHECK=log|enforce` 或
+`SERVICE_IDENTITY=log|enforce` 开启的检查。缺少配置时服务启动失败。
+未开启的功能不需要这些值。配置文件中的显式值优先于环境变量。
+
+- `auth.issuer` 和 `identity.issuer`：认证服务、所有网关和所有 RPC 服务使用同一个签发方。
+  任一值为空时取 `AUTH_JWT_ISSUER`。新服务会把项目名写入全部四个环境的配置文件。
+  配置值和环境变量中的签发方都会去除首尾空白。
+- `service_identity.dir` 和 `service_identity.audience`：投射卷的挂载目录，以及其中
+  `rpc-token` 的受众。留空时分别取 `SERVICE_IDENTITY_DIR` 和 `SERVICE_IDENTITY_AUDIENCE`。
+  每个调用方也要设置目录，包括自身 `service_identity.mode` 为 off 的网关：调用方从该目录读取要发送的令牌。
+
+`devkit update` 不会改写 `conf/*.yaml`。请编辑每个环境的配置文件，或在发布新版本前
+为所有部署设置这些环境变量。若要继续使用现有令牌和挂载，请显式填写这些部署以前使用的值
+（原先为 `sportsbook`、`sportsbook-rpc` 和 `/var/run/secrets/sportsbook`）。
+更改签发方会使之前签发的 access 令牌失效。
 
 ## 当前有哪些服务存活
 
