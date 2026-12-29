@@ -5,7 +5,7 @@
 #
 # The IDL project must allow this project's job token:
 #   IDL project -> Settings -> CI/CD -> Job token permissions -> add this project.
-stages: [build, test]
+stages: [build, test, publish-sdk]
 
 variables:
   # Path of the shared IDL project on this GitLab. Override it in
@@ -71,4 +71,48 @@ test:
     - make test TESTFLAGS="-count=1 -race"
     # Known vulnerabilities the code can reach, in its dependencies and in the standard library.
     - make vuln
+
+# Optional: enable with the CI/CD variable PUBLISH_SDK=true.
+publish-sdk:
+  stage: publish-sdk
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_MERGE_REQUEST_IID
+      when: never
+    - if: $PUBLISH_SDK == "true" && $CI_COMMIT_TAG =~ /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$/
+  before_script:
+    - export PATH="$GOPATH/bin:$PATH"
+    - go run ./scripts/check-local-replace.go
+    - printf 'machine %s login gitlab-ci-token password %s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN" > ~/.netrc && chmod 600 ~/.netrc
+    - export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}$CI_SERVER_HOST"
+    - '[ -d "$IDL_DIR/.git" ] || git clone --depth 1 "https://${CI_SERVER_HOST}/${IDL_PROJECT}.git" "$IDL_DIR"'
+    - |
+      if [ -f idl.lock ]; then
+        SHA=$(cat idl.lock)
+        if ! git -C "$IDL_DIR" fetch -q --depth 1 origin "$SHA" 2>/dev/null; then
+          echo "idl.lock 指向的 IDL 提交 $SHA 不在服务器上：先推送 idl 仓库，再推本服务。"; exit 1
+        fi
+        git -C "$IDL_DIR" checkout -q "$SHA"
+      fi
+    - go install github.com/cloudwego/thriftgo@{{.ThriftgoVersion}}
+    - go install github.com/hertz-contrib/swagger-generate/thrift-gen-http-swagger@{{.SwaggerGenVersion}}
+    - |
+      set -eu
+      case "$(uname -m)" in
+        x86_64) NODE_ARCH=x64 ;;
+        aarch64|arm64) NODE_ARCH=arm64 ;;
+        *) echo "unsupported architecture for Node.js"; exit 1 ;;
+      esac
+      NODE_VERSION=v22.24.0
+      NODE_FILE="node-${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz"
+      NODE_TMP=$(mktemp -d)
+      curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/${NODE_FILE}" -o "$NODE_TMP/$NODE_FILE"
+      curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt" -o "$NODE_TMP/SHASUMS256.txt"
+      (cd "$NODE_TMP" && grep " ${NODE_FILE}$" SHASUMS256.txt | sha256sum -c -)
+      tar -xJf "$NODE_TMP/$NODE_FILE" -C /usr/local --strip-components=1
+      rm -rf "$NODE_TMP"
+  script:
+    - node scripts/publish-sdk.mjs generate output/sdk
+    - node scripts/publish-sdk.mjs publish output/sdk
 {{- end}}

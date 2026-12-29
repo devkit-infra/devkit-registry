@@ -778,3 +778,14 @@ func Setup(cfg *Config, rt *kitexx.Runtime) (*handler.{{.Service | title}}Servic
 	return handler.New(rdb), nil
 }
 ```
+
+## IDL 兼容性
+
+在 IDL 仓库中运行 `devkit lint --idl . --idl-base origin/main`，检查不兼容的 Thrift 变更。
+删除字段前，先用 `// @deprecated` 标记并合并。删除时运行
+`devkit lint --idl . --idl-base origin/main --write-retired-fields`，并提交 IDL 仓库根目录的
+`retired-fields.json`。已退役的字段 ID 不能再次使用。新建的 IDL 仓库会自动生成 GitHub 和 GitLab 检查流水线；
+已有 IDL 仓库保持不变。
+流水线需要查找基线时会拉取目标分支或默认分支。
+默认分支上的流水线如果没有之前的版本，会与父提交比较。
+只有根提交的首次推送会跳过比较；其他情况下找不到基线时，流水线会失败。

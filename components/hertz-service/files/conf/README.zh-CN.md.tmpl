@@ -815,3 +815,33 @@ func Setup(cfg *Config, rt *kitexx.Runtime, h *server.Hertz) error {
 	return nil
 }
 ```
+
+## IDL 兼容性
+
+在 IDL 仓库中运行 `devkit lint --idl . --idl-base origin/main`，检查不兼容的 Thrift 变更。
+删除字段前，先用 `// @deprecated` 标记并合并。删除时运行
+`devkit lint --idl . --idl-base origin/main --write-retired-fields`，并提交 IDL 仓库根目录的
+`retired-fields.json`。已退役的字段 ID 不能再次使用。新建的 IDL 仓库会自动生成 GitHub 和 GitLab 检查流水线；
+已有 IDL 仓库保持不变。
+流水线需要查找基线时会拉取目标分支或默认分支。
+默认分支上的流水线如果没有之前的版本，会与父提交比较。
+只有根提交的首次推送会跳过比较；其他情况下找不到基线时，流水线会失败。
+
+## 发布 TypeScript SDK
+
+GitHub 和 GitLab CI 中的 `publish-sdk` 默认关闭。设置 CI 变量 `PUBLISH_SDK=true`、
+`NPM_REGISTRY`（私有 npm 仓库的 HTTPS 地址）和 `SDK_NPM_SCOPE`（例如 `@shop`）。
+发布令牌放在 GitHub secret 或 GitLab masked 变量 `NPM_TOKEN` 中。
+在 GitLab 上，未设置 `NPM_TOKEN` 时，只有 `NPM_REGISTRY` 是当前 GitLab 实例的
+npm 包仓库，才会使用 `CI_JOB_TOKEN`：协议、主机和端口必须相同，路径必须是
+GitLab 的 npm 包仓库路径。其他仓库必须设置 `NPM_TOKEN`。
+可选变量 `SDK_GATEWAYS` 和 `SDK_AUDIENCES` 以逗号分隔，用于选择网关和受众。
+
+为网关方法添加 `// @audience web, mobile`，并用 `// @errors OrderMissing, 1001` 声明错误码。
+推送 `v1.2.3` 这样的版本标签后，流水线会为每个网关和受众发布独立的包。
+pull request 和 merge request 不会发布包。
+发布前，脚本会检查仓库中的每个包。重试时，只有已发布版本的所有文件内容都一致才会跳过。
+内容不同，或查询时出现 HTTP 404 以外的错误，都会使发布失败。
+重定向到所配置仓库之外的地址时，不会发送令牌。
+本地只生成而不发布：
+`SDK_NPM_SCOPE=@shop node scripts/publish-sdk.mjs generate output/sdk`。

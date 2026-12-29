@@ -990,3 +990,40 @@ func Setup(cfg *Config, rt *kitexx.Runtime, h *server.Hertz) error {
 	return nil
 }
 ```
+
+## IDL compatibility
+
+Run `devkit lint --idl . --idl-base origin/main` in the IDL repository to check
+for incompatible Thrift changes. Before deleting a field, mark it with
+`// @deprecated` and merge that change. When deleting it, run
+`devkit lint --idl . --idl-base origin/main --write-retired-fields` and commit
+`retired-fields.json` at the root of the IDL repository. Retired field IDs cannot
+be reused. New IDL repositories get GitHub and GitLab compatibility pipelines;
+existing IDL repositories are left unchanged.
+The pipelines fetch the target or default branch when they need it to find a
+baseline. A default-branch pipeline without a previous revision compares with
+the parent commit. Only the initial push of a root commit skips the comparison;
+if no baseline can be found otherwise, the pipeline fails.
+
+## Publishing TypeScript SDKs
+
+`publish-sdk` is disabled by default in GitHub and GitLab CI. Set the CI variables
+`PUBLISH_SDK=true`, `NPM_REGISTRY` (the HTTPS URL of a private npm registry) and
+`SDK_NPM_SCOPE` (for example `@shop`). Store the publishing token in the GitHub
+secret or GitLab masked variable `NPM_TOKEN`. On GitLab, `CI_JOB_TOKEN` is used
+when `NPM_TOKEN` is absent only if `NPM_REGISTRY` is an npm package registry of
+the current GitLab instance, with the same scheme, host and port and a GitLab
+npm registry path. Other registries require `NPM_TOKEN`.
+Optional comma-separated `SDK_GATEWAYS` and `SDK_AUDIENCES` select
+gateways and audiences.
+
+Add `// @audience web, mobile` to gateway methods and declare their error codes
+with `// @errors OrderMissing, 1001`. Pushing a version tag such as `v1.2.3`
+publishes a separate package for each gateway and audience. Pull requests and
+merge requests never publish packages.
+Before publishing, the script checks every package in the registry. A retry
+skips an already published version only when all of its files have identical
+content. Different content, or a lookup error other than HTTP 404, fails the
+publication. Redirects outside the configured registry do not receive the token.
+To generate locally without publishing:
+`SDK_NPM_SCOPE=@shop node scripts/publish-sdk.mjs generate output/sdk`.

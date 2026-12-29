@@ -27,10 +27,25 @@ registry.json                       latest version of every component (read from
 components/<name>/component.json    name, version, vars (`track: true` on the shared versions), hooks, once, changelog
 components/<name>/files/...         written into the new service; *.tmpl files are rendered
 components/<name>/idl/...           written into the project's IDL checkout
+components/<name>/idl-ci/...         written only into a newly created IDL repository
 ```
 
 The full format (variables, template functions, `once`, hooks) is documented in
 [devkit/docs/registry.md](../devkit/docs/registry.md).
+
+## IDL compatibility and SDK publishing
+
+Both components ship `idl-ci/`, which devkit writes only into a newly created IDL
+repository: GitHub and GitLab pipelines and the initial `retired-fields.json`.
+See [devkit/docs/idl-compat.md](../devkit/docs/idl-compat.md).
+The pipelines fetch missing baseline branches and skip only the initial push of
+a root commit.
+
+`hertz-service` includes an optional `publish-sdk` job. Set `PUBLISH_SDK=true`,
+`NPM_REGISTRY` and `SDK_NPM_SCOPE` in CI to publish separate TypeScript packages
+per gateway and audience on version tags. Retries skip already published versions
+with identical content and fail when the content differs. See
+[devkit/README.md](../devkit/README.md#idl-compatibility-and-sdk-publishing).
 
 ## Publishing a new version
 

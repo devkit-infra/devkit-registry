@@ -5,6 +5,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
   pull_request:
 
 env:
@@ -15,6 +16,8 @@ env:
 
 jobs:
   build:
+    # Version tags run the pipeline only when SDK publishing is enabled.
+    if: github.ref_type != 'tag' || vars.PUBLISH_SDK == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,4 +56,61 @@ jobs:
       # Known vulnerabilities the code can reach, in its dependencies and in the standard library.
       - run: make vuln
       - run: make build
+
+  publish-sdk:
+    needs: build
+    if: >-
+      vars.PUBLISH_SDK == 'true' &&
+      github.event_name == 'push' &&
+      github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-sdk-${{"{{"}} github.ref {{"}}"}}
+      cancel-in-progress: false
+    env:
+      PUBLISH_SDK: ${{"{{"}} vars.PUBLISH_SDK {{"}}"}}
+      NPM_REGISTRY: ${{"{{"}} vars.NPM_REGISTRY {{"}}"}}
+      SDK_NPM_SCOPE: ${{"{{"}} vars.SDK_NPM_SCOPE {{"}}"}}
+      SDK_GATEWAYS: ${{"{{"}} vars.SDK_GATEWAYS {{"}}"}}
+      SDK_AUDIENCES: ${{"{{"}} vars.SDK_AUDIENCES {{"}}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: {{if .IdlRepo}}{{.IdlRepo}}{{else}}${{"{{"}} github.repository_owner {{"}}"}}/idl{{end}}
+          path: .idl
+{{- if .GoPrivate}}
+          token: ${{"{{"}} secrets.ORG_READ_TOKEN {{"}}"}}
+{{- end}}
+      - name: IDL at the locked commit (idl.lock)
+        run: |
+          if [ -f idl.lock ]; then
+            SHA=$(cat idl.lock)
+            git -C .idl fetch -q --depth 1 origin "$SHA" || { echo "IDL commit $SHA from idl.lock is not on the server: push the idl repository first"; exit 1; }
+            git -C .idl checkout -q "$SHA"
+          fi
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "{{.GoVersion}}"
+          check-latest: true
+{{- if .GoPrivate}}
+      - name: git auth for private modules
+        run: git config --global url."https://x-access-token:${{"{{"}} secrets.ORG_READ_TOKEN {{"}}"}}@github.com/".insteadOf "https://github.com/"
+{{- end}}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install IDL documentation tools
+        run: |
+          go install github.com/cloudwego/thriftgo@{{.ThriftgoVersion}}
+          go install github.com/hertz-contrib/swagger-generate/thrift-gen-http-swagger@{{.SwaggerGenVersion}}
+      - name: Generate filtered TypeScript SDKs
+        run: node scripts/publish-sdk.mjs generate output/sdk
+      - name: Publish to private npm registry
+        env:
+          NPM_TOKEN: ${{"{{"}} secrets.NPM_TOKEN || secrets.GITHUB_TOKEN {{"}}"}}
+        run: node scripts/publish-sdk.mjs publish output/sdk
 {{- end}}

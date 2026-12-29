@@ -25,9 +25,21 @@ registry.json                       每个组件的最新版本（从 main 分�
 components/<name>/component.json    名称、版本、变量（共用的版本变量带 `track: true`）、钩子、once、changelog
 components/<name>/files/...         写入新服务目录；*.tmpl 文件会被渲染
 components/<name>/idl/...           写入项目的 IDL 仓库检出目录
+components/<name>/idl-ci/...         只写入新建的 IDL 仓库
 ```
 
 完整格式（变量、模板函数、`once`、钩子）见 [devkit/docs/registry.md](../devkit/docs/registry.md)。
+
+## IDL 兼容性与 SDK 发布
+
+两个组件都提供 `idl-ci/`，devkit 只会将其写入新建的 IDL 仓库：GitHub 和 GitLab 流水线，
+以及初始的 `retired-fields.json`。见 [devkit/docs/idl-compat.zh-CN.md](../devkit/docs/idl-compat.zh-CN.md)。
+流水线会拉取缺少的基线分支，并且只跳过根提交的首次推送。
+
+`hertz-service` 包含可选的 `publish-sdk` 任务。在 CI 中设置 `PUBLISH_SDK=true`、
+`NPM_REGISTRY` 和 `SDK_NPM_SCOPE`，即可在版本标签上按网关和受众分别发布 TypeScript 包。
+重试时会跳过内容相同的已发布版本，内容不同则会失败。见
+[devkit/README.zh-CN.md](../devkit/README.zh-CN.md#idl-兼容性与-sdk-发布)。
 
 ## 发布新版本
 

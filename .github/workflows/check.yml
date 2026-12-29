@@ -27,6 +27,11 @@ jobs:
           go-version: stable
           cache: false
       - run: python3 devkit-registry/scripts/test_local_replace.py
+      - run: python3 devkit-registry/scripts/test_idl_ci.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node devkit-registry/scripts/test_publish_sdk.mjs
 
   dockerfile:
     runs-on: ubuntu-latest

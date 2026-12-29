@@ -940,3 +940,17 @@ func Setup(cfg *Config, rt *kitexx.Runtime) (*handler.{{.Service | title}}Servic
 	return handler.New(rdb), nil
 }
 ```
+
+## IDL compatibility
+
+Run `devkit lint --idl . --idl-base origin/main` in the IDL repository to check
+for incompatible Thrift changes. Before deleting a field, mark it with
+`// @deprecated` and merge that change. When deleting it, run
+`devkit lint --idl . --idl-base origin/main --write-retired-fields` and commit
+`retired-fields.json` at the root of the IDL repository. Retired field IDs cannot
+be reused. New IDL repositories get GitHub and GitLab compatibility pipelines;
+existing IDL repositories are left unchanged.
+The pipelines fetch the target or default branch when they need it to find a
+baseline. A default-branch pipeline without a previous revision compares with
+the parent commit. Only the initial push of a root commit skips the comparison;
+if no baseline can be found otherwise, the pipeline fails.
