@@ -239,6 +239,14 @@ redis:
   # 统计缓冲：在 app/app.go 中创建 rt.NewStatBuffer（需要 MySQL）。
   # 计数先在这里聚合，再批量写入 MySQL。
   # 仅用于统计数据，不能用于资金账本。详见 conf/README.zh-CN.md。
+  #
+  # Sliding window limits: create redisx.NewSlidingLimiter in app/app.go
+  # to limit by user, account or resource. Redis failures refuse requests
+  # by default (fail-closed); fail-open is optional. See conf/README.md.
+  #
+  # 滑动窗口限流：在 app/app.go 中创建 redisx.NewSlidingLimiter，
+  # 按用户、账号或资源限流。Redis 故障时默认拒绝请求（fail-closed），
+  # 也可选择放行（fail-open）。详见 conf/README.zh-CN.md。
 
 # Kafka (Redpanda), the event bus. Same rules: off by default; on, rt.Kafka
 # publishes (Publish) and the handlers registered in app.Setup (Subscribe) run

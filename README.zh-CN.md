@@ -15,6 +15,9 @@
 `conf/README.md` 和 `conf/README.zh-CN.md` 说明了本地域名映射和 Nacos 配置
 `tenant-domains.yaml`。
 
+两个模板也都说明了可选的滑动窗口限流 `redisx.SlidingLimiter`；`hertz-service`
+还说明了 `hertzx.SlidingLimit` 中间件。
+
 ## 目录结构
 
 ```

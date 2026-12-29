@@ -16,6 +16,10 @@ Both templates include optional dynamic tenants (`tenant.dynamic`, default `fals
 The generated `conf/README.md` and `conf/README.zh-CN.md` describe the local
 domain mapping and the Nacos configuration `tenant-domains.yaml`.
 
+Both templates also document optional sliding window limits with
+`redisx.SlidingLimiter`; `hertz-service` documents the `hertzx.SlidingLimit`
+middleware.
+
 ## Layout
 
 ```

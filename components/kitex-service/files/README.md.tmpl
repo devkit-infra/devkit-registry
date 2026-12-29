@@ -70,3 +70,5 @@ make migrate      # apply pending migrations/*.up.sql to the database and exit
 - Read replica and statistics: `mysql.read_addr` sends `rt.ReadDB` queries to
   a read-only replica; `rt.NewStatBuffer` batches statistics through Redis into
   MySQL. Both are optional. See `conf/README.md` (or `conf/README.zh-CN.md`).
+- Sliding window limits: `redisx.NewSlidingLimiter` limits requests by user,
+  account or resource. Optional. See `conf/README.md` (or `conf/README.zh-CN.md`).

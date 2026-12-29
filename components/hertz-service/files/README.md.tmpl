@@ -86,3 +86,5 @@ curl 'http://127.0.0.1:{{.Port}}/ping?message=hi'
 - Read replica and statistics: `mysql.read_addr` sends `rt.ReadDB` queries to
   a read-only replica; `rt.NewStatBuffer` batches statistics through Redis into
   MySQL. Both are optional. See `conf/README.md` (or `conf/README.zh-CN.md`).
+- Sliding window limits: `redisx.NewSlidingLimiter` limits requests by user,
+  account or resource, and `hertzx.SlidingLimit` applies it to HTTP routes. Optional. See `conf/README.md` (or `conf/README.zh-CN.md`).
