@@ -154,7 +154,7 @@ shutdown:
 | `s3.cdn.lines` | none; signed CDN delivery lines, see [Signed CDN lines](#signed-cdn-lines) |
 | `docs.enabled` | `false` |
 | `auth.enabled` | `false` |
-| `auth.issuer` | required when `auth.enabled`; empty takes `AUTH_JWT_ISSUER`; new services write the project name |
+| `auth.issuer` | required when `auth.enabled`; empty takes `AUTH_JWT_ISSUER`; new services write the project's issuer |
 | `identity.mode` | `off` (log, enforce); empty takes `IDENTITY_CHECK` |
 | `identity.issuer` | required when `identity.mode` is log or enforce; empty takes `AUTH_JWT_ISSUER`; same as `auth.issuer` |
 | `service_identity.mode` | `off` (log, enforce); empty takes `SERVICE_IDENTITY` |
@@ -423,7 +423,7 @@ s3:
     lines:
       - name: main
         base_url: https://cdn.example.com
-        mode: path                 # path (default) or query
+        mode: path                 # query (default) or path
         secret_env: CDN_SIGNING_SECRET
         weight: 3                  # default 1; 0 disables the line
         regions: [cn]              # empty: every region
@@ -435,9 +435,10 @@ s3:
 ```
 
 ```go
-u, err := rt.S3.SignedURL("video/42/master.m3u8", "cn", 10*time.Minute)
+dir := s3x.WithDirectory("video/42") // what a path line authorizes; query lines sign the object
+u, err := rt.S3.SignedURL("video/42/master.m3u8", "cn", 10*time.Minute, dir)
 // u.URL, u.Line
-all, err := rt.S3.SignedURLs("video/42/master.m3u8", "cn", 10*time.Minute) // selected line, then alternatives
+all, err := rt.S3.SignedURLs("video/42/master.m3u8", "cn", 10*time.Minute, dir) // selected line, then alternatives
 key, err := rt.S3.CDN().Verify(r.URL.RequestURI())                              // at the origin: full key
 ```
 
@@ -450,8 +451,12 @@ The HMAC signature covers neither the host nor the base path. Primary and
 backup lines that serve the same content may share a secret; lines that serve
 different content must use different secrets.
 
-`CDN.Sign` returns the first successful URL of `CDN.SignAll`, trying the next
-eligible line when a line cannot sign the request.
+`CDN.Sign` returns the first URL of `CDN.SignAll`. A line that cannot sign the
+object (a path line for an object directly under the service prefix) is skipped
+when another line can. A path line that only lacks the directory is not
+skipped: the call fails with `s3x.ErrDirectoryRequired` and names the line, so
+that a forgotten `WithDirectory` does not send every request to the backup
+line.
 
 Lines that name the requested region are preferred over lines without regions.
 Among them the service chooses a primary line by weight. Backup lines are used
@@ -460,9 +465,9 @@ when no primary line is available. The server does not probe CDN health;
 
 A path-signed URL is
 `<base_url>/_signed/<expires>.<depth>.<hmac>/<prefix>/<directory>/<file>`.
-It authorizes the directory containing the object, so relative HLS playlists
-and segments inherit the token. `s3x.WithDirectory("video/42")` chooses an
-ancestor directory. Path signing refuses to authorize the whole service prefix;
+It authorizes the directory named with `s3x.WithDirectory("video/42")`, which
+a path line requires and which must contain the object, so relative HLS
+playlists and segments inherit the token. Path signing refuses to authorize the whole service prefix;
 use query signing for an object directly under it. A query-signed URL
 authorizes exactly one object.
 
@@ -491,8 +496,9 @@ wins over the environment variable.
 
 - `auth.issuer` and `identity.issuer`: the same issuer in the authentication
   service, every gateway and every RPC service. `AUTH_JWT_ISSUER` supplies
-  either one when it is empty. New services write the project name into all
-  four environment files. Surrounding whitespace is removed from configured
+  either one when it is empty. New services write the project's issuer into
+  all four environment files (`project.auth_issuer` in the IDL repository's
+  `devkit.yaml`, else what the existing services name). Surrounding whitespace is removed from configured
   issuer values and from the environment variables.
 - `service_identity.dir` and `service_identity.audience`: the projected
   volume's mount directory and the audience of its `rpc-token`.
@@ -697,12 +703,11 @@ The metrics port (`metrics.enabled: true`, default `9091`) serves two probes:
   Redis failure returns 503. Kafka failure is reported as `degraded` and keeps
   the service ready unless `kafka.critical: true`.
 
-The example below uses the metrics port, like the Helm chart. The metrics port
-remains available until all shutdown hooks finish. The HTTP service serves the
-same probes on `service.addr` as well; when `metrics.enabled` is false, set the
-port of all three probes to `service` (the HTTP port `{{.Port}}`). GET and HEAD
-`/healthz` and `/readyz` are reserved by the framework and bypass gateway
-login, rate limiting, tenant, device and edge checks.
+The probes are served on the metrics port only, so keep `metrics.enabled: true`
+in deployments; that port remains available until all shutdown hooks finish.
+The HTTP port (`service.addr`, `{{.Port}}`) does not serve them: the public port
+of a gateway never answers with the state of its dependencies, and `/healthz`
+and `/readyz` there are free for routes of the service's own.
 
 Kubernetes example (adjust the ports if the configuration changes them):
 
@@ -813,10 +818,17 @@ If the migration directory is missing or contains no `*.up.sql` files, every
 migration command, including baseline and resolve, exits with an error before
 connecting to a database. Normal service start-up does not read this directory.
 
-The executor holds a MySQL `GET_LOCK`, one per database, on a single dedicated
-connection for the whole command. `schema_migrations` keeps the compatible
-`version` and `dirty` columns that `--verify` reads. The separate
-`schema_migrations_audit` table records each attempt's version, file, SHA-256
+The history is the service's own. Services that share a database
+(`mysql.source: platform`) each keep a `migrations` directory for the tables
+they own; versions, the dirty state and the lock are per service
+(`service.name`), so one service's migration neither blocks nor fails
+another's. The two record tables are shared and carry a `service` column.
+
+The executor holds a MySQL `GET_LOCK`, one per service and database, on a
+single dedicated connection for the whole command. `schema_migrations` has one
+row per service, with the `version` and `dirty` columns that `--verify` reads
+for its own service. The separate
+`schema_migrations_audit` table records each attempt's service, version, file, SHA-256
 `checksum`, `duration_ms`, `executor`, status and error. The executor defaults to
 the OS user and host; set `MIGRATION_EXECUTOR` to name a pipeline or release.
 The migration account needs permission to create and change the service's tables,
@@ -826,9 +838,17 @@ If the database already has records from another migration tool
 (`schema_migrations`, `flyway_schema_history`, `goose_db_version` or Liquibase's
 `DATABASECHANGELOG`), the executor stops without changing anything. Check which
 files that database already contains, then run `--migrate-baseline=<version>`.
-When `schema_migrations` has a record, the baseline must equal its version.
+When `schema_migrations` has a record of another tool (a table without the
+`service` column, as golang-migrate keeps it), the baseline must equal its
+version; the baseline adds the column and the record becomes this service's.
 A database whose tables were created by `rt.AutoMigrate` can be baselined the
 same way.
+
+The same question is asked of every service that migrates a database which
+already holds tables, also when the tables are those of the other services
+that share it: nothing says whether this service's migrations made any of them.
+Run `--migrate-baseline=<version>` once for that service, `0` when none of its
+migrations is applied.
 
 MySQL commits DDL implicitly. Before each file the executor marks it dirty; if
 the file fails or the process stops, the database stays dirty and later runs
@@ -839,26 +859,66 @@ remains dirty.
 
 Every migration command is refused in takeover mode. After the migration, the
 service starts as usual: in `uat` and `prod`, `rt.AutoMigrate` remains a read-only
-drift check, and `--verify` checks that `schema_migrations` is not dirty.
+drift check, and `--verify` checks that the service's record in `schema_migrations` is not dirty.
 
 Both Dockerfile paths, `build` and `prebuilt`, copy `migrations/` to
 `/app/migrations`. The image also builds when that directory does not exist,
-creating an empty `/app/migrations`. The delivery pipeline's default
-`DELIVERY_MIGRATE=auto` skips the migration Job when there are no
-`migrations/*.up.sql` files. If a migration Job is forced with
-`DELIVERY_MIGRATE=true`, or deployed manually, it fails on an empty directory.
-For a service without migrations, set `migration.enabled: false` when deploying
-the Helm chart directly.
-Copy one of the following examples into your deployment configuration; use only
-one of them for a given deployment:
+creating an empty `/app/migrations`. A migration command run on an empty
+directory fails, so a service without migrations gets no migration Job.
 
-- `deploy/argocd-migrate-job.yaml`: ArgoCD PreSync Job.
-- `deploy/helm-migrate-job.yaml`: Helm pre-install and pre-upgrade Job.
+A release runs `--migrate` before the new version starts, as a Job of the
+release's own image. The Job is part of the project's deployment (its chart or
+manifests in the infra repository), not of the service; this is its shape, to
+copy there:
 
-Both examples use a read-only root filesystem and mount a writable `/tmp`.
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{.Service}}-migrate
+  annotations:
+    # ArgoCD: before the sync, and the sync waits for it.
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    # Helm instead: "helm.sh/hook": pre-install,pre-upgrade
+    #   "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 0                # a failed migration needs a look, not a retry
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: registry.example.com/shop/{{.Service}}:<release>
+          args: ["--migrate", "--migrate-dir=/app/migrations"]
+          env:
+            - name: APP_ENV
+              value: prod
+            - name: MIGRATION_EXECUTOR   # recorded in schema_migrations_audit
+              value: release/{{.Service}}
+          envFrom:                       # the service's environment, with the migration account
+            - configMapRef:
+                name: {{.Service}}-env
+            - secretRef:
+                name: {{.Service}}-migrate
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp                  # the root filesystem is read-only
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+```
 
-Use the same image as the release being deployed. The Jobs do not retry
-automatically (`backoffLimit: 0`), because a failed migration needs inspection.
+Use the same image as the release being deployed. The Job does not retry
+(`backoffLimit: 0`), because a failed migration needs inspection.
 Keep the existing PostSync `--verify` Job after the rollout.
 
 ## Your own settings

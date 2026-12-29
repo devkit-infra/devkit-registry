@@ -48,8 +48,9 @@ tag 不可变：devkit 会永久缓存每个下载过的版本。不要移动或
 
 要 fork 框架，请在并列的 `devkit` 仓库中运行 `scripts/set-org.sh --all <owner>`。
 [devkit/docs/forking.zh-CN.md](../devkit/docs/forking.zh-CN.md) 介绍了更改所有者、签名密钥、手动签名和重新发布。
-两个模板的 GitHub 和 GitLab CI 都会拒绝已提交的本地 `replace` 指令；请将共享库作为带版本的模块发布，
-私有模块使用 `GOPRIVATE`。本地开发使用 `go.work`。
+把共享库作为带版本的模块发布的项目（私有模块使用 `GOPRIVATE`），可以让 `make lint` 拒绝已提交的本地 `replace` 指令：
+在 IDL 仓库的 `devkit.yaml` 里写 `lint: {no_local_replace: true}`。项目不打开就不检查；
+`lib` 和服务放在一起的项目正是靠这样的 replace 构建的。
 
 ## 升级 Kitex 版本
 

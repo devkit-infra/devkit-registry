@@ -77,8 +77,8 @@ curl 'http://127.0.0.1:{{.Port}}/ping?message=hi'
 - Kubernetes probes: `/healthz` is liveness and `/readyz` is readiness. See
   `conf/README.md` (or `conf/README.zh-CN.md`) for the probe configuration.
 - SQL migrations: put `<version>_<description>.up.sql` files in `migrations/`.
-  Both image builds package them. `deploy/argocd-migrate-job.yaml` and
-  `deploy/helm-migrate-job.yaml` run `--migrate` before a release; see
+  Both image builds package them. A release runs `--migrate` before the new
+  version starts, as a Job of the project's deployment; its shape is in
   `conf/README.md` (or `conf/README.zh-CN.md`).
 - Read replica and statistics: `mysql.read_addr` sends `rt.ReadDB` queries to
   a read-only replica; `rt.NewStatBuffer` batches statistics through Redis into

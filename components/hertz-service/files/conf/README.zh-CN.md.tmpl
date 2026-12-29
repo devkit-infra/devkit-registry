@@ -148,7 +148,7 @@ shutdown:
 | `s3.cdn.lines` | 无；CDN 签名分发线路，见 [CDN 签名线路](#cdn-签名线路) |
 | `docs.enabled` | `false` |
 | `auth.enabled` | `false` |
-| `auth.issuer` | `auth.enabled` 时必填；留空取 `AUTH_JWT_ISSUER`；新服务写入项目名 |
+| `auth.issuer` | `auth.enabled` 时必填；留空取 `AUTH_JWT_ISSUER`；新服务写入项目的签发方 |
 | `identity.mode` | `off`（log、enforce）；留空取 `IDENTITY_CHECK` |
 | `identity.issuer` | `identity.mode` 为 log 或 enforce 时必填；留空取 `AUTH_JWT_ISSUER`；须与 `auth.issuer` 相同 |
 | `service_identity.mode` | `off`（log、enforce）；留空取 `SERVICE_IDENTITY` |
@@ -330,7 +330,7 @@ s3:
     lines:
       - name: main
         base_url: https://cdn.example.com
-        mode: path                 # path（默认）或 query
+        mode: path                 # query（默认）或 path
         secret_env: CDN_SIGNING_SECRET
         weight: 3                  # 默认 1；0 表示停用
         regions: [cn]              # 留空：所有地域
@@ -342,9 +342,10 @@ s3:
 ```
 
 ```go
-u, err := rt.S3.SignedURL("video/42/master.m3u8", "cn", 10*time.Minute)
+dir := s3x.WithDirectory("video/42") // path 线路授权的目录；query 线路只签对象本身
+u, err := rt.S3.SignedURL("video/42/master.m3u8", "cn", 10*time.Minute, dir)
 // u.URL, u.Line
-all, err := rt.S3.SignedURLs("video/42/master.m3u8", "cn", 10*time.Minute) // 选中的线路，然后是备选线路
+all, err := rt.S3.SignedURLs("video/42/master.m3u8", "cn", 10*time.Minute, dir) // 选中的线路，然后是备选线路
 key, err := rt.S3.CDN().Verify(r.URL.RequestURI())                              // 源站校验：返回完整 key
 ```
 
@@ -353,15 +354,17 @@ key, err := rt.S3.CDN().Verify(r.URL.RequestURI())                              
 同一组线路必须指向同一个桶：URL 中包含服务前缀和 key。
 HMAC 签名不包含主机名和基础路径。提供相同内容的主线路和备用线路可以共用密钥；提供不同内容的线路必须使用不同的密钥。
 
-`CDN.Sign` 返回 `CDN.SignAll` 中第一个成功的 URL；某条线路无法签名时会尝试下一条可用线路。
+`CDN.Sign` 返回 `CDN.SignAll` 的第一个 URL。某条线路签不了这个对象时（path 线路遇到直接位于服务前缀下的对象），
+只要还有别的线路能签就跳过它。path 线路只是缺目录时不会跳过：调用返回 `s3x.ErrDirectoryRequired` 并指出是哪条线路，
+避免忘了传 `WithDirectory` 时所有请求悄悄落到备用线路上。
 
 明确指定了请求地域的线路优先于未指定地域的线路。服务在这些线路中按权重选择主线路。
 没有可用主线路时使用备用线路。服务端不探测 CDN 健康状态；`SignedURLs` 为客户端提供切换用的备选地址。
 
 路径签名 URL 的格式是
 `<base_url>/_signed/<expires>.<depth>.<hmac>/<prefix>/<directory>/<file>`。
-它授权对象所在的目录，因此相对路径的 HLS 子清单和分片会继承令牌。
-`s3x.WithDirectory("video/42")` 可以指定上级目录。路径签名不会授权整个服务前缀；
+它授权 `s3x.WithDirectory("video/42")` 指定的目录（path 线路必须传，且对象必须在该目录内），
+因此相对路径的 HLS 子清单和分片会继承令牌。路径签名不会授权整个服务前缀；
 直接位于服务前缀下的对象请使用 Query 签名。Query 签名的 URL 只授权一个对象。
 
 CDN 边缘或源站必须先校验签名再返回内容，边缘回源时要去掉 `/_signed/<token>`。
@@ -380,7 +383,7 @@ devkit-common v0.86.0 删除了原先特定项目的默认值。部署此版本�
 未开启的功能不需要这些值。配置文件中的显式值优先于环境变量。
 
 - `auth.issuer` 和 `identity.issuer`：认证服务、所有网关和所有 RPC 服务使用同一个签发方。
-  任一值为空时取 `AUTH_JWT_ISSUER`。新服务会把项目名写入全部四个环境的配置文件。
+  任一值为空时取 `AUTH_JWT_ISSUER`。新服务会把项目的签发方写入全部四个环境的配置文件（IDL 仓库 `devkit.yaml` 的 `project.auth_issuer`，没有设置时取已有服务写明的值）。
   配置值和环境变量中的签发方都会去除首尾空白。
 - `service_identity.dir` 和 `service_identity.audience`：投射卷的挂载目录，以及其中
   `rpc-token` 的受众。留空时分别取 `SERVICE_IDENTITY_DIR` 和 `SERVICE_IDENTITY_AUDIENCE`。
@@ -562,11 +565,9 @@ if level > app.Dyn.Get().Battle.MaxLevel { // 永远是当前生效的版本
   MySQL 或 Redis 故障时返回 503。Kafka 故障时报告 `degraded`，服务仍保持就绪，
   除非设置了 `kafka.critical: true`。
 
-下面的示例与 Helm chart 一样使用指标端口。指标端口会保持可用，直到全部退出钩子执行完毕。
-HTTP 服务也会在 `service.addr` 上提供相同的探针；当 `metrics.enabled` 为 false 时，
-将三个探针的端口都改为 `service`（HTTP 端口 `{{.Port}}`）。
-GET 和 HEAD 的 `/healthz`、`/readyz` 由框架保留，
-不经过网关的登录、限流、租户、设备及边缘入口检查。
+探针只在指标端口上提供，部署时请保持 `metrics.enabled: true`；指标端口会保持可用，直到全部退出钩子执行完毕。
+HTTP 端口（`service.addr`，`{{.Port}}`）不提供探针：网关对外的端口不会把依赖的状态说出去，
+那里的 `/healthz` 和 `/readyz` 可以留给服务自己的路由。
 
 Kubernetes 示例（配置修改了端口时，请同步调整）：
 
@@ -667,9 +668,13 @@ mysql:
 如果迁移目录不存在或不包含 `*.up.sql` 文件，所有迁移命令（包括设置基线和恢复操作）
 都会在连接数据库前报错退出。服务正常启动时不会读取该目录。
 
-执行器在整条命令期间使用同一个专用连接持有 MySQL `GET_LOCK`，每个数据库一把锁。
-`schema_migrations` 保留兼容的 `version` 和 `dirty` 字段，供 `--verify` 读取。
-独立的 `schema_migrations_audit` 表记录每次尝试的版本、文件、SHA-256 `checksum`、
+迁移历史属于服务自己。共用一个数据库的服务（`mysql.source: platform`）各有自己的 `migrations` 目录，
+只迁移自己拥有的表；版本、dirty 状态和锁都按服务（`service.name`）分开，一个服务的迁移不会挡住别的服务，
+也不会让别的服务失败。两张记录表是共用的，带 `service` 列。
+
+执行器在整条命令期间使用同一个专用连接持有 MySQL `GET_LOCK`，每个服务在每个数据库里一把锁。
+`schema_migrations` 每个服务一行，保留 `version` 和 `dirty` 字段，`--verify` 读取本服务的那一行。
+独立的 `schema_migrations_audit` 表记录每次尝试的服务、版本、文件、SHA-256 `checksum`、
 `duration_ms`、`executor`、状态和错误。执行人默认为操作系统用户和主机名；
 可设置 `MIGRATION_EXECUTOR` 标明流水线或发布。迁移账号需要有创建和修改本服务数据表的权限，
 包括这两张表。
@@ -677,8 +682,13 @@ mysql:
 如果数据库中已有其他迁移工具的记录（`schema_migrations`、`flyway_schema_history`、
 `goose_db_version` 或 Liquibase 的 `DATABASECHANGELOG`），执行器会停止，不做任何更改。
 确认该数据库已经包含哪些迁移后，运行 `--migrate-baseline=<version>`。
-当 `schema_migrations` 中有记录时，基线版本必须与其版本一致。
+当 `schema_migrations` 中有其他工具的记录时（没有 `service` 列的表，golang-migrate 就是这样记的），
+基线版本必须与其版本一致；设置基线时会补上这一列，这条记录归本服务。
 由 `rt.AutoMigrate` 建表的数据库也可以用同样的方式设置基线。
+
+数据库里已经有表时，每个第一次迁移它的服务都会被问到同一个问题，即使那些表是共用这个库的其他服务的：
+没有任何记录能说明本服务的迁移是否已经建过其中的表。为该服务执行一次 `--migrate-baseline=<version>`，
+它的迁移一个都没有执行过时写 `0`。
 
 MySQL 的 DDL 会隐式提交。执行每个文件前，执行器会将其标记为 dirty；如果文件执行失败或进程中止，
 数据库保持 dirty，之后的运行会拒绝继续。检查数据库后，选择一种 `--migrate-resolve` 操作。
@@ -686,21 +696,62 @@ MySQL 的 DDL 会隐式提交。执行每个文件前，执行器会将其标记
 执行器会输出警告日志，数据库仍保持 dirty。
 
 接管模式下拒绝所有迁移命令。迁移完成后，服务照常启动：在 `uat` 和 `prod` 中，
-`rt.AutoMigrate` 仍只读检查结构漂移，`--verify` 会检查 `schema_migrations` 是否为 dirty。
+`rt.AutoMigrate` 仍只读检查结构漂移，`--verify` 会检查本服务在 `schema_migrations` 中的记录是否为 dirty。
 
 Dockerfile 的 `build` 和 `prebuilt` 两种构建方式都会把 `migrations/` 复制到
 `/app/migrations`。该目录不存在时，镜像仍能构建成功，并创建空的 `/app/migrations`。
-交付流水线默认使用 `DELIVERY_MIGRATE=auto`，没有 `migrations/*.up.sql` 文件时会跳过迁移 Job。
-如果通过 `DELIVERY_MIGRATE=true` 强制启用迁移 Job，或手动部署迁移 Job，空目录会导致 Job 失败。
-直接部署 Helm chart 且服务没有迁移时，请设置 `migration.enabled: false`。
-将下面任一示例复制到部署配置中；同一套部署只使用其中一个：
+在空目录上执行迁移命令会失败，所以没有迁移的服务不要配迁移 Job。
 
-- `deploy/argocd-migrate-job.yaml`：ArgoCD PreSync Job。
-- `deploy/helm-migrate-job.yaml`：Helm 安装前和升级前的 Job。
+发布时在新版本启动之前执行 `--migrate`，用的是待发布版本自己的镜像，以 Job 的形式运行。
+这个 Job 属于项目的部署（infra 仓库里的 chart 或清单），不属于服务；它的样子如下，复制到那里使用：
 
-两个示例都使用只读根文件系统，并挂载可写的 `/tmp`。
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{.Service}}-migrate
+  annotations:
+    # ArgoCD：在同步之前运行，同步会等它完成。
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    # 用 Helm 时换成： "helm.sh/hook": pre-install,pre-upgrade
+    #   "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 0                # 迁移失败需要人来看，不重试
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: registry.example.com/shop/{{.Service}}:<release>
+          args: ["--migrate", "--migrate-dir=/app/migrations"]
+          env:
+            - name: APP_ENV
+              value: prod
+            - name: MIGRATION_EXECUTOR   # 会记入 schema_migrations_audit
+              value: release/{{.Service}}
+          envFrom:                       # 服务自己的环境变量，加上迁移账号
+            - configMapRef:
+                name: {{.Service}}-env
+            - secretRef:
+                name: {{.Service}}-migrate
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp                  # 根文件系统是只读的
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+```
 
-使用与待发布版本相同的镜像。失败的迁移需要人工检查，因此 Job 不会自动重试（`backoffLimit: 0`）。
+使用与待发布版本相同的镜像。失败的迁移需要人工检查，因此 Job 不重试（`backoffLimit: 0`）。
 保留发布完成后现有的 PostSync `--verify` Job。
 
 ## 增加你自己的配置
