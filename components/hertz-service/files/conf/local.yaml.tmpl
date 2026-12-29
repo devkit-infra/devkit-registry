@@ -236,6 +236,18 @@ mysql:
                             #
                             # SQL 日志带上绑定值（不写就永远不带）。只在本文件里生效：其它环境和接管模式写了也忽略并告警。
 
+  # Optional read replica for rt.ReadDB (reports, large lists, exports).
+  # Empty: rt.ReadDB is rt.DB. The replica is read-only and has its own pool;
+  # if it fails, queries return an error.
+  #
+  # rt.ReadDB 使用的可选只读从库（报表、大列表、导出）。
+  # 留空：rt.ReadDB 就是 rt.DB。从库只读，使用独立连接池；
+  # 从库故障时查询返回错误。
+  # read_addr: "${MYSQL_READ_ADDR:-}"
+  # read_max_open: 20
+  # read_max_idle: 5
+  # read_conn_max_lifetime: 30m
+
 # Redis / Valkey. On, because the login check below (auth) reads the sessions from it, and a
 # gateway whose auth is on refuses to start without one. Locally the project's stack
 # (local/local.sh up) has one on 6379; where there is no such stack yet, start one:
@@ -249,6 +261,13 @@ redis:
   addr: "${REDIS_ADDR:-127.0.0.1:6379}"
   password: "${REDIS_PASSWORD:-}"
   # db: 0
+  # Statistics buffer: create rt.NewStatBuffer in app/app.go (needs MySQL).
+  # It aggregates counters here and writes them to MySQL in batches.
+  # For statistics only, never for financial ledgers. See conf/README.md.
+  #
+  # 统计缓冲：在 app/app.go 中创建 rt.NewStatBuffer（需要 MySQL）。
+  # 计数先在这里聚合，再批量写入 MySQL。
+  # 仅用于统计数据，不能用于资金账本。详见 conf/README.zh-CN.md。
 
 # Kafka (Redpanda). Off by default. Locally the project's stack (local/local.sh up --full) has one on 9092.
 #

@@ -24,6 +24,12 @@ package deps
 
 import "{{.CommonModule}}/kitexx"
 
+// Reports and exports use deps.Runtime.ReadDB (mysql.read_addr); without a
+// replica it is deps.Runtime.DB.
+//
+// 报表和导出使用 deps.Runtime.ReadDB（mysql.read_addr）；未配置从库时它就是
+// deps.Runtime.DB。
+//
 // Runtime is what the framework opened (configuration, rt.DB when
 // mysql.enabled is true); app.Setup sets it. A gateway normally has no
 // database of its own, it calls the RPC services that do.

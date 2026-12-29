@@ -211,6 +211,17 @@ mysql:
                             #
                             # 默认服务名去 ser-、- 换 _
   # slow_query: 200ms       # slower than this is a warn record "mysql slow query"
+  # Optional read replica for rt.ReadDB (reports, large lists, exports).
+  # Empty: rt.ReadDB is rt.DB. The replica is read-only and has its own pool;
+  # if it fails, queries return an error.
+  #
+  # rt.ReadDB 使用的可选只读从库（报表、大列表、导出）。
+  # 留空：rt.ReadDB 就是 rt.DB。从库只读，使用独立连接池；
+  # 从库故障时查询返回错误。
+  # read_addr: "${MYSQL_READ_ADDR:-}"
+  # read_max_open: 20
+  # read_max_idle: 5
+  # read_conn_max_lifetime: 30m
 
 # Redis / Valkey. Same rules as mysql: off by default; on, the framework connects
 # before the service registers and hands the client to repo/ as rt.Redis.
@@ -224,6 +235,13 @@ redis:
   enabled: false
   # source: platform
   # role: tenant
+  # Statistics buffer: create rt.NewStatBuffer in app/app.go (needs MySQL).
+  # It aggregates counters here and writes them to MySQL in batches.
+  # For statistics only, never for financial ledgers. See conf/README.md.
+  #
+  # 统计缓冲：在 app/app.go 中创建 rt.NewStatBuffer（需要 MySQL）。
+  # 计数先在这里聚合，再批量写入 MySQL。
+  # 仅用于统计数据，不能用于资金账本。详见 conf/README.zh-CN.md。
 
 # Kafka (Redpanda), the event bus. Same rules: off by default; on, rt.Kafka
 # publishes (Publish) and the handlers registered in app.Setup (Subscribe) run

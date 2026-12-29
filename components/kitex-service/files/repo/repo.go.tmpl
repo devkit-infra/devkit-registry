@@ -55,7 +55,8 @@ import (
 //
 // Repo 保存框架打开的数据库句柄。方法按文件加在本包里，写法见上面的示例。
 type Repo struct {
-	db  *gorm.DB
+	db     *gorm.DB
+	readDB *gorm.DB // rt.ReadDB: reports and exports
 	rdb *redis.Client // redis.enabled: cache, counters; nil otherwise
 }
 
@@ -66,7 +67,7 @@ type Repo struct {
 // New 从框架打开的东西里取数据库。mysql.enabled 为 false 时 rt.DB 是 nil，
 // 此时调方法会因空句柄失败——忘了启用数据库的服务就该这样失败。
 func New(rt *kitexx.Runtime) *Repo {
-	return &Repo{db: rt.DB, rdb: rt.Redis}
+	return &Repo{db: rt.DB, readDB: rt.ReadDB, rdb: rt.Redis}
 }
 
 // WithTx returns a Repo whose methods run inside tx, which is how the writes
@@ -82,7 +83,7 @@ func New(rt *kitexx.Runtime) *Repo {
 //
 // WithTx 返回一个在 tx 里执行方法的 Repo，一个业务操作的多次写入就这样共用一个事务。
 func (r *Repo) WithTx(tx *gorm.DB) *Repo {
-	return &Repo{db: tx, rdb: r.rdb}
+	return &Repo{db: tx, readDB: tx, rdb: r.rdb}
 }
 
 // DB is the raw handle, for the rare query that does not fit a method. Always
@@ -91,6 +92,19 @@ func (r *Repo) WithTx(tx *gorm.DB) *Repo {
 // DB 是原始句柄，给偶尔不适合写成方法的查询用。永远要 WithContext(ctx)。
 func (r *Repo) DB(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx)
+}
+
+// ReadDB is the handle for reports, large lists and exports that tolerate
+// replication lag: the read-only replica when mysql.read_addr is set,
+// otherwise the primary. Inside WithTx it is the transaction.
+//
+// ReadDB 用于能容忍复制延迟的报表、大列表和导出：设置了 mysql.read_addr 时是只读从库，
+// 否则是主库。在 WithTx 中它是当前事务。
+func (r *Repo) ReadDB(ctx context.Context) *gorm.DB {
+	if r.readDB == nil {
+		return r.db.WithContext(ctx)
+	}
+	return r.readDB.WithContext(ctx)
 }
 
 // Redis is the client the framework opened, nil when redis.enabled is false.

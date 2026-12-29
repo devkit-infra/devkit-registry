@@ -70,5 +70,19 @@ type Config struct {
 // 时把请求的 ctx 原样传下去，trace_id 靠它传到 RPC 服务。
 func Setup(cfg *Config, rt *kitexx.Runtime, h *server.Hertz) error {
 	deps.Runtime = rt
+	// Reports and exports read rt.ReadDB (mysql.read_addr; rt.DB when unset).
+	// Statistics counters (mysql.enabled and redis.enabled), for statistics
+	// only, never for financial ledgers:
+	//
+	//	views, err := rt.NewStatBuffer(kitexx.StatBufferOptions{
+	//		StatBufferOptions: redisx.StatBufferOptions{Name: "views"},
+	//	})
+	//	if err != nil {
+	//		return err
+	//	}
+	//	// views.Incr(ctx, "item:42"); flushed automatically and on shutdown
+	//
+	// 报表和导出读取 rt.ReadDB（mysql.read_addr；未设置时为 rt.DB）。
+	// 统计计数器（需要 mysql.enabled 和 redis.enabled）仅用于统计，不能用于资金账本。
 	return nil
 }
