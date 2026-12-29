@@ -19,7 +19,7 @@ KITEX_VERSION    := {{.KitexVersion}}
 THRIFTGO_VERSION := {{.ThriftgoVersion}}
 DEVKIT_VERSION   := {{.DevkitVersion}}
 
-.PHONY: tools check-tools gen build run job jobs verify test lint vuln docker clean
+.PHONY: tools check-tools gen build run job jobs verify migrate test lint vuln docker clean
 
 ## tools: install the code generators (once per machine)
 tools:
@@ -131,6 +131,10 @@ jobs:
 ## local stack; the deployment runs the same after every release
 verify:
 	APP_ENV=$${APP_ENV:-local} go run ./cmd/$(SERVICE) --verify
+
+## migrate: apply pending migrations/*.up.sql and exit (MIGRATE_ARGS passes other migration flags)
+migrate:
+	APP_ENV=$${APP_ENV:-local} go run ./cmd/$(SERVICE) $(if $(MIGRATE_ARGS),$(MIGRATE_ARGS),--migrate)
 
 # Tests that need a database (kit-common testx.WithMySQL) use the local
 # stack's MySQL; the tables come from the framework and the project's models

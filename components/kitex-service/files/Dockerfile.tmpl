@@ -27,11 +27,15 @@ RUN CGO_ENABLED=0 go build -o /out/{{.Service}} ./cmd/{{.Service}}
 # the file it refuses to start and says which files there are. (The final image
 # has no shell, so the selection is made here.)
 RUN mkdir -p /out/conf && cp conf/*.yaml /out/conf/ && rm -f /out/conf/local.yaml
+# Optional SQL migrations for --migrate. Services without a migrations
+# directory get an empty one, so the image still builds.
+RUN mkdir -p /out/migrations && if [ -d migrations ]; then cp -R migrations/. /out/migrations/; fi && chmod -R a+rX /out/migrations
 
 FROM alpine:3.21 AS prebuilt
 COPY bin/{{.Service}} /out/{{.Service}}
 COPY conf/ /out/conf/
 RUN rm -f /out/conf/local.yaml
+RUN --mount=type=bind,target=/ctx,readonly mkdir -p /out/migrations && if [ -d /ctx/migrations ]; then cp -R /ctx/migrations/. /out/migrations/; fi && chmod -R a+rX /out/migrations
 
 FROM ${BINARY_FROM} AS artifact
 
@@ -39,6 +43,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=artifact /out/{{.Service}} /app/{{.Service}}
 COPY --from=artifact /out/conf /app/conf
+COPY --from=artifact /out/migrations /app/migrations
 ENV APP_ENV=prod
 # What is logged before the configuration is read, which is the case when it
 # cannot be read, has to be JSON for the log collector as well.

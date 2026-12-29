@@ -1,0 +1,58 @@
+# Example Helm migration Job. Copy it to templates/migration-job.yaml in your chart.
+# Set image.repository and image.tag, and create the ConfigMap and Secret beforehand.
+#
+# Helm 迁移 Job 示例。复制到 chart 的 templates/migration-job.yaml。
+# 设置 image.repository 和 image.tag，并提前创建 ConfigMap 和 Secret。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{.Service}}-migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: {{.Service}}-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: "{{"{{"}} .Values.image.repository {{"}}"}}:{{"{{"}} .Values.image.tag {{"}}"}}"
+          args: ["--migrate", "--migrate-dir=/app/migrations"]
+          env:
+            - name: APP_ENV
+              value: prod
+            - name: MIGRATION_EXECUTOR
+              value: "helm/{{"{{"}} .Release.Name {{"}}"}}"
+          envFrom:
+            - configMapRef:
+                name: {{.Service}}-env
+            - secretRef:
+                name: {{.Service}}-migrate
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -10,6 +10,7 @@ make lint         # devkit lint; the pre-push hook runs it with make test before
 make test         # one test: make test RUN=TestXxx
 make vuln         # known vulnerabilities the code can reach (needs the network; CI runs it)
 make verify       # the post-deploy checks (app/verify.go plus the framework's) against conf/local.yaml
+make migrate      # apply pending migrations/*.up.sql to the database and exit
 curl 'http://127.0.0.1:{{.Port}}/ping?message=hi'
 ```
 
@@ -75,3 +76,7 @@ curl 'http://127.0.0.1:{{.Port}}/ping?message=hi'
   `README.zh-CN.md`).
 - Kubernetes probes: `/healthz` is liveness and `/readyz` is readiness. See
   `conf/README.md` (or `conf/README.zh-CN.md`) for the probe configuration.
+- SQL migrations: put `<version>_<description>.up.sql` files in `migrations/`.
+  Both image builds package them. `deploy/argocd-migrate-job.yaml` and
+  `deploy/helm-migrate-job.yaml` run `--migrate` before a release; see
+  `conf/README.md` (or `conf/README.zh-CN.md`).

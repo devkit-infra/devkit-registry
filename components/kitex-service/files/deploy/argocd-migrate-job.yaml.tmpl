@@ -1,0 +1,59 @@
+# Example ArgoCD PreSync migration Job. Copy it into your deployment repository
+# and replace the image and the ConfigMap and Secret names.
+# ArgoCD runs this Job before syncing the new release and waits for it to finish.
+#
+# ArgoCD PreSync 迁移 Job 示例。复制到部署仓库，并替换镜像、ConfigMap 和 Secret 的名称。
+# ArgoCD 会在同步新版本之前运行此 Job，并等待它完成。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{.Service}}-migrate
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: {{.Service}}-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: registry.example.com/shop/{{.Service}}:REPLACE_WITH_RELEASE
+          args: ["--migrate", "--migrate-dir=/app/migrations"]
+          env:
+            - name: APP_ENV
+              value: prod
+            - name: MIGRATION_EXECUTOR
+              value: argocd/{{.Service}}
+          envFrom:
+            - configMapRef:
+                name: {{.Service}}-env
+            - secretRef:
+                name: {{.Service}}-migrate
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

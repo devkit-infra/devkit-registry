@@ -44,8 +44,9 @@ func main() {
 	//    freshly built binary and the deployment makes a CronJob of each.
 	//    `--job=<name>` is what that CronJob runs; it is handled after the
 	//    framework has opened what the configuration enables.
+	migrate := kitexx.MigrateFlag()
 	jobName, listJobs := kitexx.JobFlags()
-	if listJobs {
+	if listJobs && !migrate {
 		os.Exit(kitexx.ListJobs(app.Jobs(&kitexx.Runtime{})))
 	}
 
@@ -60,6 +61,13 @@ func main() {
 	var cfg app.Config
 	if err := config.LoadDefault(&cfg); err != nil {
 		zlog.Fatal("cannot start", zlog.Err(err))
+	}
+	if migrate {
+		// Pre-deploy SQL migrations, then exit: only the database is opened,
+		// before the framework runtime and before the service.
+		//
+		// 部署前执行 SQL 迁移，然后退出：只连接数据库，不启动框架运行时和服务。
+		os.Exit(kitexx.RunMigrate(cfg.Config))
 	}
 	if err := kitexx.SetIDLDeps(idlDeps); err != nil {
 		zlog.Fatal("cannot start", zlog.Err(err))
