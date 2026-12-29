@@ -11,10 +11,6 @@
 | `kitex-service` | 见 `registry.json` | 完整的 Kitex（Thrift）服务项目：Nacos、日志、配置、代码生成 Makefile（对 `idl.mk` 里的 IDL 和 `errors/*.thrift` 跑 kitex，`errgen` 生成错误消息，前后 `devkit lock`）、GitHub Actions 与 GitLab CI 两种 CI 配置、Dockerfile；服务自己的文件 `handler/{handler,codes}.go`、`repo/`、`app/{app,jobs,verify}.go`。`devkit ngs` 生成的就是它。 |
 | `hertz-service` | 见 `registry.json` | 完整的 API（HTTP）服务工程，基于 Hertz：IDL 是一个目录（`idl/<服务>/docs.thrift` 加每个领域一个 `<领域>.thrift`），Makefile 对每个领域文件跑一次 `hz`、用 `apidoc -dir` 合并出 OpenAPI 文档，每个领域一个 `handler/<领域>/`（初始是 `handler/system/`），用 Kitex 生成它要调用的 RPC 服务的客户端，Nacos、日志、配置、CI、Dockerfile 与 RPC 服务相同。`devkit nas` 生成的就是它。 |
 
-两个模板都支持可选的动态租户（`tenant.dynamic`，默认 `false`）。生成的
-`conf/README.md` 和 `conf/README.zh-CN.md` 说明了本地域名映射和 Nacos 配置
-`tenant-domains.yaml`。
-
 两个模板也都说明了可选的滑动窗口限流 `redisx.SlidingLimiter`；`hertz-service`
 还说明了 `hertzx.SlidingLimit` 中间件。
 

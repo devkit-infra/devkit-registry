@@ -521,18 +521,3 @@ cors:
   enabled: false
   allowed_origins: []
   # allowed_origins: ["https://tester.example.com"]
-
-# Dynamic tenants: one deployment serves several tenants. Default false: the
-# deployment serves the tenant of TENANT_CODE. When true, the gateway resolves
-# the tenant from the Host header only. Every service reads and watches the
-# separate Nacos configuration tenant-domains.yaml (domains: {host: tenant}).
-# RPC servers need service_identity and identity.public_keys when dynamic is on.
-# See conf/README.md.
-#
-# 动态租户：一套部署服务多个租户。默认 false：部署只服务 TENANT_CODE 指定的租户。
-# 设为 true 时，网关只根据 Host 请求头解析租户。所有服务读取并监听独立的 Nacos
-# 配置 tenant-domains.yaml（domains：域名到租户的映射）。
-# 开启后 RPC 服务需要配置 service_identity 和 identity.public_keys。
-# 详见 conf/README.zh-CN.md。
-tenant:
-  dynamic: false

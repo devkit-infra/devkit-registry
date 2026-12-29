@@ -100,8 +100,6 @@ func main() {
 		// 部署后验证，然后退出：框架的检查加 app/verify.go，对象是刚上线的部署。
 		os.Exit(rt.RunVerify(app.Checks(&cfg, rt)))
 	}
-	// With tenant.dynamic, hertzx.New resolves the tenant from the Host header
-	// (kitexx.TenantID); the login check below compares it with the token's.
 	h, err := hertzx.New(rt)
 	if err != nil {
 		kitexx.RunShutdownHooks()

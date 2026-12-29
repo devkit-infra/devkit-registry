@@ -573,26 +573,3 @@ callers:
   rules:
     - methods: [Ping]
       allow: [{{.Service}}]
-
-# Dynamic tenants: one deployment serves several tenants. Default false: the
-# deployment serves the tenant of TENANT_CODE. When true, the gateway resolves
-# the tenant from the Host header only. Locally the framework reads and watches
-# tenant.domains of this file: give every local service the same mapping.
-# RPC servers need identity.public_keys when dynamic is on. Only in the local
-# environment (APP_ENV=local) and outside takeover mode may an RPC server start
-# without service_identity: it warns, still verifies user tokens, and refuses
-# calls from unverified callers without a user token.
-# See conf/README.md.
-#
-# 动态租户：一套部署服务多个租户。默认 false：部署只服务 TENANT_CODE 指定的租户。
-# 设为 true 时，网关只根据 Host 请求头解析租户。本地由框架读取并监听本文件的
-# tenant.domains：本地所有服务请配置相同的映射。
-# 开启后 RPC 服务需要配置 identity.public_keys。仅在本地环境（APP_ENV=local）
-# 且非接管模式下，RPC 服务可以不配置 service_identity 而启动：会记录警告，
-# 仍会校验用户令牌，并拒绝未经验证的调用方发出的、不带用户令牌的调用。
-# 详见 conf/README.zh-CN.md。
-tenant:
-  dynamic: false
-  # domains:
-  #   a.localhost: tenant_a
-  #   b.localhost: tenant_b

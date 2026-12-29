@@ -96,8 +96,6 @@ func main() {
 		// 部署后验证，然后退出：框架的检查加 app/verify.go，对象是刚上线的部署。
 		os.Exit(rt.RunVerify(app.Checks(&cfg, rt)))
 	}
-	// With tenant.dynamic, the server options check the tenant of every RPC
-	// call (kitexx.TenantID) against the user's token or the calling service.
 	opts, err := rt.Options()
 	if err != nil {
 		kitexx.RunShutdownHooks()

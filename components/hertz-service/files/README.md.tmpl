@@ -80,9 +80,6 @@ curl 'http://127.0.0.1:{{.Port}}/ping?message=hi'
   Both image builds package them. `deploy/argocd-migrate-job.yaml` and
   `deploy/helm-migrate-job.yaml` run `--migrate` before a release; see
   `conf/README.md` (or `conf/README.zh-CN.md`).
-- Dynamic tenants: set `tenant.dynamic: true` to serve several tenants from
-  one deployment and read the tenant with `kitexx.TenantID(ctx)`. Off by
-  default. See `conf/README.md` (or `conf/README.zh-CN.md`).
 - Read replica and statistics: `mysql.read_addr` sends `rt.ReadDB` queries to
   a read-only replica; `rt.NewStatBuffer` batches statistics through Redis into
   MySQL. Both are optional. See `conf/README.md` (or `conf/README.zh-CN.md`).
