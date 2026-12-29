@@ -142,6 +142,29 @@ for v, values in sorted(shared.items()):
         err(f"{v} differs between the templates: " + "; ".join(f"{val} in {', '.join(names)}" for val, names in sorted(values.items()))
             + ". A project has one common/ and one set of tools; bump them together.")
 
+# A new IDL repository gets its compatibility pipelines from whichever template
+# creates the project's first service (idl-ci/, written by devkit ngs and nas),
+# so the two copies must be the same files: a fix made in one of them would
+# otherwise reach the projects that happened to start with that kind of service.
+def tree(name):
+    base, out = os.path.join(ROOT, "components", name, "idl-ci"), {}
+    for dirpath, _, files in os.walk(base):
+        for f in files:
+            path = os.path.join(dirpath, f)
+            out[os.path.relpath(path, base)] = open(path, "rb").read()
+    return out
+
+
+idl_ci = {name: tree(name) for name in index["components"]}
+with_ci = sorted(name for name, files in idl_ci.items() if files)
+for name in with_ci[1:]:
+    first = with_ci[0]
+    for rel in sorted(set(idl_ci[first]) | set(idl_ci[name])):
+        if idl_ci[first].get(rel) != idl_ci[name].get(rel):
+            err(f"idl-ci/{rel} differs between {first} and {name}: the IDL repository's pipelines are one set of files, change both copies together")
+if with_ci and len(with_ci) != len(idl_ci):
+    err("idl-ci/ is missing in " + ", ".join(sorted(set(idl_ci) - set(with_ci))) + ": a project whose first service comes from that template would get no IDL pipelines")
+
 # The two languages never share a line and never touch: in comments the English
 # block, an empty comment line, then the Chinese block; Markdown comes as two
 # files (README.md and README.zh-CN.md). Mixed together, neither can be read.

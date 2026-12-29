@@ -287,6 +287,16 @@ Markdown is never bilingual in one file: `conf/README.md` (English) and `conf/RE
 
 - No project's name in a template, comments included: the examples say `shop` (the README's
   project). Until 0.78.23 / 0.70.24 the commented S3 buckets and namespaces were sportsbook's.
+- No deployment manifests among a service's files either. 0.79.0 / 0.71.0 were first written with
+  `deploy/argocd-migrate-job.yaml` and `deploy/helm-migrate-job.yaml` as managed files in every
+  service; the owner had them taken out before the release (2026-12-29): how a project deploys is
+  the project's, in its infra repository. What the framework can say is the shape of the Job that
+  runs `--migrate`, and it says it in `conf/README.md`.
+- `components/<name>/idl-ci/` is what `devkit ngs` / `nas` write into a *new* IDL repository (the
+  compatibility pipelines and `retired-fields.json`), from the template of the project's first
+  service. Both templates carry the same files and `scripts/check.py` fails when they differ.
+  The pipelines name the devkit they run and are never rewritten; devkit's lint rule
+  `idl-ci-version` tells a project when to raise it.
 - Templates run with `missingkey=error`: an undefined `{{.Foo}}` breaks the
   install. Built-ins are `Module`, `Project`, `ComponentName`,
   `ComponentVersion` plus the component's declared `vars`.
