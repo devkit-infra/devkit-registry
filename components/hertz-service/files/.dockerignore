@@ -7,3 +7,5 @@
 .github/
 .devkit/
 .idl/
+.delivery-tools/
+output/

@@ -1,0 +1,30 @@
+# Argo CD Application for the optional delivery pipeline.
+# Replace the repository URL and create one Application per environment.
+# The delivery pipeline starts the sync and waits for PostSync verification.
+#
+# 可选交付流水线使用的 Argo CD Application。
+# 替换仓库地址，并为每个环境创建一个 Application。
+# 交付流水线会启动同步，并等待 PostSync 验证完成。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{.Service}}-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://gitlab.example.com/shop/deployments.git
+    targetRevision: main
+    path: {{.Service}}/prod
+    helm:
+      releaseName: {{.Service}}
+      valueFiles:
+        - values.yaml
+        - values-environment.yaml
+        - values-release.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{.Service}}-prod
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false

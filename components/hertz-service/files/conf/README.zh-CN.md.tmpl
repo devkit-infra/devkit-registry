@@ -383,6 +383,7 @@ HMAC-SHA256 的输入依次为 `devkit-s3x-v1`、模式（`path` 或 `query`）�
 请求体或查询参数中的租户参数，以及 `X-Forwarded-Host` 等请求头，都不会决定租户。
 未知域名返回 403。`/healthz` 和 `/readyz` 不需要租户域名。
 反向代理必须转发原始的 `Host`。
+部署后验证时，将 Helm 环境文件中的 `verify.host` 设置为一个已配置的租户域名。
 
 本地由框架每秒读取 `conf/local.yaml` 中的 `tenant.domains`。请给网关和本地所有
 RPC 服务配置相同的映射：
@@ -781,6 +782,153 @@ Dockerfile 的 `build` 和 `prebuilt` 两种构建方式都会把 `migrations/` 
 
 使用与待发布版本相同的镜像。失败的迁移需要人工检查，因此 Job 不会自动重试（`backoffLimit: 0`）。
 保留发布完成后现有的 PostSync `--verify` Job。
+
+## 可选交付流水线与 Kubernetes 部署
+
+`deploy/gitlab-delivery.yml` 默认关闭。将 GitLab CI/CD 变量
+`DELIVERY_ENABLED` 设为 `true`，即可把它引入 `.gitlab-ci.yml`。
+启用后，交付流水线会替代默认的 `build` 和 `test` 任务。
+删除该变量或设为 `false`，即可恢复默认流水线。
+也可以直接将项目的 CI/CD 配置文件设为 `deploy/gitlab-delivery.yml`。
+
+流水线拉取 `idl.lock` 指定的确切契约提交，依次执行 `make gen`、
+`GOWORK=off go build`、`make lint`，在提供 MySQL 和 Valkey 服务的环境中执行
+`TESTX_REQUIRE_MYSQL=1 go test -race`，然后执行 `govulncheck`。
+随后 BuildKit 使用 `BINARY_FROM=build` 独立构建并推送镜像。
+下一个任务运行 `--list-jobs`，将 CronJob、Helm chart 和普通 Kubernetes 清单
+生成到 `output/delivery/`。部署时通过镜像摘要指定镜像。
+
+只有受保护的默认分支和标签流水线会构建镜像并允许部署。
+部署任务需要手动触发。每条流水线只部署一个环境，由 `DELIVERY_ENV` 选择，默认 `prod`。
+
+### 准备集群
+
+1. 创建命名空间 `<service>-<env>` 和名为 `<service>` 的 ServiceAccount。
+   部署前迁移钩子早于 chart 的普通资源执行，因此首次部署前必须已存在该 ServiceAccount。
+   如果希望 chart 管理预先创建的 ServiceAccount，请为其添加以下 Helm 归属信息：
+
+   ```yaml
+   apiVersion: v1
+   kind: ServiceAccount
+   metadata:
+     name: {{.Service}}
+     namespace: {{.Service}}-prod
+     labels:
+       app.kubernetes.io/managed-by: Helm
+     annotations:
+       meta.helm.sh/release-name: {{.Service}}
+       meta.helm.sh/release-namespace: {{.Service}}-prod
+   automountServiceAccountToken: false
+   ```
+
+2. 在该命名空间创建名为 `<service>-env` 的 ConfigMap 和 Secret。
+   如需修改，可调整 `deploy/environments/<env>.yaml` 中的
+   `configMap`、`secret` 和 `migration.secret`。
+   这些环境文件归服务所有，`devkit update` 不会改写它们。
+   迁移 Job 先加载服务的 `secret`，再加载 `migration.secret`，
+   因此迁移 Secret 只会覆盖其中定义的同名键。
+   启用动态租户（`tenant.dynamic: true`）时，在环境文件中将可选的
+   `verify.host` 设置为一个已配置的租户域名：
+
+   ```yaml
+   verify:
+     host: a.example.com
+   ```
+
+   验证请求仍连接 Kubernetes Service，但会将该值作为 HTTP `Host` 请求头发送。
+   默认值为空，此时使用 `VERIFY_BASE_URL` 中的主机名。
+   网关只根据 HTTP `Host` 请求头确定租户，`/ping` 也是如此。
+3. 启用服务身份时，在环境文件中设置 `serviceIdentity.enabled`、`dir` 和
+   `audience`。chart 会挂载投射令牌。
+   该 ServiceAccount 需要有读取集群 JWKS 端点 `/openid/v1/jwks` 的权限。
+
+### 部署方式
+
+默认使用 `DELIVERY_MODE=argocd`。创建一个已初始化的部署仓库，
+并根据 `deploy/argocd-application.yaml` 创建 Argo CD Application。
+流水线将 chart 和发布配置复制到该仓库的 `<service>/<env>`，
+请求 Argo CD 同步这个确切的提交并清理多余资源，
+然后等待同步成功且应用变为健康状态。
+Argo CD 在 PreSync 阶段运行 `--migrate`，在 PostSync 阶段运行 `--verify`。
+清理操作会删除已禁用或已删除任务对应的 CronJob。
+
+`DELIVERY_MODE=helm` 会对 `KUBECONFIG` 指定的集群执行
+`helm upgrade --install --wait --wait-for-jobs`。
+同一个 chart 使用 Helm 的 pre-install 和 pre-upgrade 钩子执行迁移，
+使用 post-install 和 post-upgrade 钩子执行验证。
+同一个部署只能使用其中一种方式。
+
+| 变量 | 含义 |
+|----------|---------|
+| `DELIVERY_ENABLED` | `true` 启用流水线；默认关闭 |
+| `DELIVERY_ENV` | `dev`、`uat` 或 `prod`；默认 `prod` |
+| `DELIVERY_MODE` | `argocd`（默认）或 `helm` |
+| `DELIVERY_NAMESPACE` | 默认 `<service>-<env>` |
+| `DELIVERY_MIGRATE` | 默认 `auto`，存在 `migrations/*.up.sql` 时启用迁移；可用 `true` 或 `false` 覆盖 |
+| `DELIVERY_IMAGE` | 镜像仓库地址；默认 `CI_REGISTRY_IMAGE` |
+| `DELIVERY_REGISTRY_USER`、`DELIVERY_REGISTRY_PASSWORD` | 其他镜像仓库的凭据；默认使用 GitLab 镜像仓库凭据 |
+| `DELIVERY_PLATFORM` | 可选的 BuildKit 平台，例如 `linux/amd64` |
+| `BUILDKIT_HOST` | 可选的远程 BuildKit 地址；未设置时任务自行启动无 root 权限的 BuildKit |
+| `DELIVERY_GITOPS_REPO` | 部署仓库的 HTTPS 地址，不包含凭据 |
+| `DELIVERY_GITOPS_BRANCH` | 默认 `main` |
+| `DELIVERY_GITOPS_PATH` | 默认 `<service>/<env>` |
+| `DELIVERY_GITOPS_TOKEN` | 允许推送到部署仓库的令牌 |
+| `DELIVERY_GITOPS_USER` | 默认 `oauth2` |
+| `ARGOCD_SERVER` | Argo CD 的 HTTPS 地址 |
+| `ARGOCD_AUTH_TOKEN` | 允许读取和同步应用的 Argo CD 令牌 |
+| `ARGOCD_APP` | 默认 `<service>-<env>` |
+| `ARGOCD_APP_NAMESPACE`、`ARGOCD_PROJECT` | 可选的 Argo CD 应用命名空间和项目 |
+| `ARGOCD_CA_FILE` | 可选的 Argo CD CA 证书路径 |
+| `DELIVERY_TIMEOUT` | 等待 Argo CD 的时间；默认 `45m` |
+| `DELIVERY_ALLOW_OLDER` | `true` 允许较旧的流水线覆盖较新的 GitOps 部署 |
+| `KUBECONFIG` | `DELIVERY_MODE=helm` 使用的 GitLab 文件变量 |
+
+将令牌保存为受保护且隐藏的变量。
+BuildKit runner 需要具备无 root 权限 BuildKit 所需的权限
+（用户命名空间以及合适的 seccomp/AppArmor 设置），或者能够访问远程 BuildKit 守护进程。
+无 root 权限的 BuildKit 用户必须能够写入任务的工作目录。
+
+chart 需要 Kubernetes 1.27 或更高版本。CronJob 的时间表使用 UTC。
+手动生成普通 Kubernetes 清单时，使用 Helm 3：
+
+```sh
+helm template {{.Service}} deploy/helm \
+  -f deploy/environments/prod.yaml \
+  -f output/delivery/chart/values-release.yaml > kubernetes.yaml
+```
+
+`delivery-jobs` 的产物中已经包含 `output/delivery/kubernetes.yaml`
+和 `output/delivery/cronjobs.yaml`。
+
+此流水线已在本地通过渲染配置、Helm 和容器进行检查。
+**尚未在真实的 GitLab 实例、真实的 Kubernetes 集群或真实的 Argo CD 实例上运行。**
+
+## 权限巡检与账本对账任务
+
+`app/audit_jobs.go` 定义了 `permission-audit` 和 `ledger-reconcile`。
+两个任务默认都关闭，启用前不会出现在 `--list-jobs` 中。
+
+- 权限巡检：启用 MySQL，将目标表替换为其他服务实际存在的表，
+  并将 `permissionAuditEnabled` 设为 `true`。
+  任务使用 `rt.DB`，即服务自己的主库连接。
+  如果 `rt.ReadDB` 是独立的只读从库，同一任务也会巡检从库，主库巡检失败时仍会执行。
+  当 `rt.ReadDB` 指向主库时，该连接只巡检一次。
+  只有 MySQL 错误 1044、1142 和 1143 算作成功。
+  读取成功、MySQL 报告表或数据库不存在，以及网络错误或其他错误，都会使任务失败。
+  当账号无权访问某个数据库时，MySQL 对该数据库中不存在的表也会返回权限错误。
+- 账本对账：接入 `Ledger` 和 `External` 回调，并将
+  `ledgerReconcileEnabled` 设为 `true`。
+  默认核对上一个完整的 UTC 日。金额是以货币最小单位表示的整数。
+  可选的 `Accounts` 回调会比较账户余额与流水汇总。
+  发现差异时会调用 `Alert`，并使任务失败。
+  示例告警会写入错误日志；请将它接入你的告警系统。
+  缺少 ID 或货币的记录会报告为无效记录，并且不参与匹配；
+  这些记录仍会触发告警并使任务失败。
+  `app/audit_jobs.go` 中的 `readAccountSnapshot` 演示了如何通过 `rt.ReadDB`，
+  在同一个只读 `REPEATABLE READ` 事务中读取余额和流水汇总。
+  调整其中的数据表后，将它设为 `Accounts` 即可使用。
+
+两个任务都只读取数据。启用 Redis 可以防止同一任务在多个进程中重叠运行。
 
 ## 增加你自己的配置
 

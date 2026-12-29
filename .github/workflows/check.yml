@@ -33,6 +33,22 @@ jobs:
           node-version: "22"
       - run: node devkit-registry/scripts/test_publish_sdk.mjs
 
+  delivery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.22.2
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/delivery-venv"
+          "$RUNNER_TEMP/delivery-venv/bin/pip" install PyYAML==6.0.3
+          "$RUNNER_TEMP/delivery-venv/bin/python" scripts/test_delivery.py
+
   dockerfile:
     runs-on: ubuntu-latest
     steps:
@@ -85,3 +101,31 @@ jobs:
       - run: scripts/e2e.sh
         env:
           E2E_REDIS_ADDR: 127.0.0.1:6379
+
+  audit-jobs:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 13316:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: devkit-registry
+      - uses: actions/checkout@v4
+        with:
+          repository: devkit-infra/devkit-common
+          path: devkit-common
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: devkit-common/go.mod
+      - run: python3 devkit-registry/scripts/test_audit_jobs.py
+        env:
+          MYSQL_TEST_DSN_ROOT: 'root:root@tcp(127.0.0.1:13316)/'
+          TESTX_REQUIRE_MYSQL: '1'

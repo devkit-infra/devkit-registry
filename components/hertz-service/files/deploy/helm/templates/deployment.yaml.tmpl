@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{"{{"}} .Values.service.name | quote {{"}}"}}
+  labels:
+{{"{{"}} include "devkit.labels" . | indent 4 {{"}}"}}
+spec:
+  replicas: {{"{{"}} int .Values.replicaCount {{"}}"}}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{"{{"}} .Values.service.name | trunc 63 | trimSuffix "-" | quote {{"}}"}}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+{{"{{"}} include "devkit.labels" . | indent 8 {{"}}"}}
+        app.kubernetes.io/component: server
+    spec:
+{{"{{"}} include "devkit.podSpec" (dict "root" . "container" .Values.service.name "kind" "server" "restartPolicy" "Always" "args" list) | indent 6 {{"}}"}}

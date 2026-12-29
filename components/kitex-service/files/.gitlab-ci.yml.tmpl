@@ -5,7 +5,15 @@
 #
 # The IDL project must allow this project's job token:
 #   IDL project -> Settings -> CI/CD -> Job token permissions -> add this project.
-stages: [build, test]
+# Optional delivery: set DELIVERY_ENABLED=true in the project's CI/CD variables.
+#
+# 可选交付流水线：在项目的 CI/CD 变量中设置 DELIVERY_ENABLED=true。
+include:
+  - local: /deploy/gitlab-delivery.yml
+    rules:
+      - if: $DELIVERY_ENABLED == "true"
+
+stages: [build, test, delivery-generate, delivery-build, delivery-check, delivery-vuln, delivery-image, delivery-jobs, delivery-deploy]
 
 variables:
   # Path of the shared IDL project on this GitLab. Override it in
@@ -51,6 +59,12 @@ default:
 
 build:
   stage: build
+  rules:
+    - if: $DELIVERY_ENABLED == "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - when: on_success
   script:
     - make build
   artifacts:
@@ -60,6 +74,12 @@ build:
 
 test:
   stage: test
+  rules:
+    - if: $DELIVERY_ENABLED == "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - when: on_success
   cache:
     key: go-$CI_COMMIT_REF_SLUG
     fallback_keys: [go-$CI_DEFAULT_BRANCH]

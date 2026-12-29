@@ -129,7 +129,9 @@
     "handler/*",
     "repo/*",
     "idl.lock",
-    "idl.deps"
+    "idl.deps",
+    "deploy/environments/*.yaml",
+    "deploy/argocd-application.yaml"
   ],
   "changelog": [
     {
@@ -150,8 +152,12 @@
         "devkit-common v0.86.0 adds s3x multipart uploads (InitMultipart, PresignUploadPart, ListParts, CompleteMultipart, AbortMultipart), optional upload headers and metadata (PutOption), and RangeGet. Every s3x operation refuses keys containing . or .. segments.",
         "devkit-common v0.86.0 adds optional signed CDN delivery through s3.cdn.lines, with path-prefix signatures for HLS, query signatures, and selection of primary and backup lines by weight and region.",
         "New IDL repositories get GitHub and GitLab pipelines that run devkit lint --idl-base to reject incompatible Thrift changes. Deleted deprecated fields are recorded in retired-fields.json so their IDs are never reused. Existing IDL repositories are left unchanged.",
+        "Optional GitLab delivery pipeline: DELIVERY_ENABLED=true fetches locked IDL contracts, generates code, builds, lints, runs race tests with MySQL, runs govulncheck, builds an image independently with BuildKit, generates CronJobs from --list-jobs, and deploys deploy/helm through Argo CD or Helm. Migrations run before deployment and --verify runs after it. The pipeline is disabled by default.",
+        "devkit-common v0.86.0 adds jobx.PermissionAudit and jobx.Reconciliation. app/audit_jobs.go contains examples of both jobs, disabled by default.",
         "A normal shutdown waits for shutdown.deregister_wait even when deregistering from Nacos fails.",
         "Migration, baseline and resolve commands refuse to fall back from mysql.source service to the shared tenant database when the service's own database is not configured. Migration files that contain only comments or use DELIMITER are rejected when loading. testx.WithMySQL runs numbered migration files in numeric version order.",
+        "Helm migration Jobs load the service Secret first and then migration.secret, whose values override keys with the same name.",
+        "The RPC service's Helm chart no longer sets VERIFY_BASE_URL, so post-deploy verification does not send an HTTP request to the RPC port.",
         "Issuer values in authx and kitexx identity, including environment fallbacks, have surrounding whitespace removed.",
         "With dynamic tenants, a local RPC server outside takeover mode may start without service_identity and logs a warning; user tokens are still verified and anonymous calls from unverified callers remain refused. Deployed environments still require service_identity.",
         "kitexx.AdminTenantContext stores an audit-only administrator identity in the returned context, read with kitexx.AdminAuditFromContext within the same process. Cross-tenant calls use the service identity. Dynamic permission lookups refuse a missing or mismatched tenant.",
@@ -161,11 +167,14 @@
         "Path-signed CDN URLs with extra query parameters are refused by default. CDN.Sign returns the first successful URL of CDN.SignAll. The HMAC signature format is unchanged.",
         "IDL compatibility pipelines fetch the target or default branch when needed. Only the initial push of a root commit skips the comparison; other pipelines without a previous revision compare with the parent commit or fail if no baseline exists.",
         "Filtered apidoc exports remove links to hidden operations before collecting components, so components referenced only by removed links are excluded.",
+        "jobx.Reconciliation excludes entries with an empty ID or currency from matching to avoid cascading discrepancies; invalid entries still alert and fail the job.",
+        "The permission-audit job also audits an independent read replica (rt.ReadDB), and audits the primary only once when no replica is configured. app/audit_jobs.go includes readAccountSnapshot, an example that reads balances and ledger sums in one read-only REPEATABLE READ transaction.",
         "set-org.sh --all fails before writing when devkit-registry components declare different owners.",
         "Default metrics-port probes send Content-Type and Cache-Control headers and omit the response body for HEAD requests.",
         "Migration files with unterminated quoted strings or identifiers are rejected when loading. The standalone Helm and ArgoCD migration Job examples use a read-only root filesystem with a writable /tmp.",
         "stat_buffer_batches has an index on (buffer_name, created_at). StatBuffer backs off background retries after failures, up to one minute or FlushInterval if longer, and Stop cancels an active background flush. Cleanup starts with random jitter and limits each Redis read to three seconds.",
-        "IDL compatibility checks report changes to the ,string option of json in go.tag."
+        "IDL compatibility checks report changes to the ,string option of json in go.tag.",
+        "The optional readAccountSnapshot example in app/audit_jobs.go suppresses unused-function warnings until Accounts is enabled."
       ],
       "action": [
         "Before deploying, edit conf/local.yaml, conf/dev.yaml, conf/uat.yaml and conf/prod.yaml (devkit update does not rewrite them). Use the same issuer in the authentication service, gateways and RPC services:\nauth:\n  issuer: \"shop\"\nidentity:\n  issuer: \"shop\"\nservice_identity:\n  dir: /var/run/secrets/shop\n  audience: \"shop-rpc\"\nMerge these keys into existing sections; do not add duplicate top-level sections. Set service_identity.dir on callers as well, including gateways whose own service identity check is off.",
@@ -179,10 +188,14 @@
         "Optional: to limit requests by user, account or resource, enable redis and create the limiter in app/app.go:\nlimiter, err := redisx.NewSlidingLimiter(rt.Redis, redisx.SlidingLimiterOptions{\n    Name: \"generate\",\n    Window: time.Minute,\n    Limit: 10,\n})\nThen call limiter.Allow(ctx, kitexx.TenantID(ctx), strconv.FormatInt(uid, 10)) and check err and the result's Allowed field. See conf/README.md.",
         "Optional: to deliver files through signed CDN lines, merge into the existing s3 section of conf/<env>.yaml:\ns3:\n  cdn:\n    lines:\n      - name: main\n        base_url: https://cdn.example.com\n        mode: path\n        secret_env: CDN_SIGNING_SECRET\n        weight: 1\n      - name: backup\n        base_url: https://cdn-backup.example.com\n        mode: path\n        secret_env: CDN_BACKUP_SIGNING_SECRET\n        backup: true\nThen call rt.S3.SignedURL(key, region, ttl). The CDN edge or origin must verify the signature. For multipart uploads, grant the storage identity CreateMultipartUpload, UploadPart, ListParts, CompleteMultipartUpload and AbortMultipartUpload permissions and expose ETag in the bucket's CORS rules. See conf/README.md.",
         "Optional: to check an existing IDL repository, copy and render the files from the component's idl-ci/ directory in devkit-registry into that repository. The pipelines require devkit v0.41.0 or later.",
+        "Optional: to enable the delivery pipeline, prepare the namespace and ServiceAccount, edit deploy/environments/<env>.yaml and deploy/argocd-application.yaml, set the CI variables, and set DELIVERY_ENABLED=true. See conf/README.md.",
+        "Optional: to use permission audit and ledger reconciliation in an existing service, add jobs = append(jobs, auditJobs(rt)...) to app/jobs.go before it returns. Configure the jobs and enable them in app/audit_jobs.go.",
         "Before running migration commands with mysql.source: service, configure the service's own database and its password. If the service needs to migrate the shared tenant database, explicitly merge into conf/<env>.yaml:\nmysql:\n  source: platform\nRemove comment-only migration files and rewrite files that use DELIMITER before running migration commands.",
+        "If you maintain a separate Kubernetes deployment for this RPC service, remove VERIFY_BASE_URL from it unless it points to an HTTP gateway.",
         "Before switching to tenant.dynamic, drain the outbox or backfill tenant_id of every unsent row. If you use rt.NewStatBuffer, grant the database account DELETE on stat_buffer_batches for automatic cleanup, or set kitexx.StatBufferOptions.BatchRetention to change the 30-day retention (a negative value disables cleanup).",
         "If clients or the CDN append query parameters to path-signed URLs, remove them or allow harmless names with s3x.HMACConfig.AllowedPathQuery in your own verifier. Use different secrets for CDN lines that serve different content.",
         "If an existing IDL repository has compatibility pipelines, update their scripts from the component's idl-ci/ directory in devkit-registry so that missing baselines do not skip the check.",
+        "If you already use app/audit_jobs.go, copy the replica audit and the readAccountSnapshot example from the new template into your file; devkit update does not rewrite this once file.",
         "If stat_buffer_batches already exists with idx_stat_buffer_batches_created, optionally replace that index for faster cleanup: ALTER TABLE stat_buffer_batches DROP INDEX idx_stat_buffer_batches_created, ADD INDEX idx_stat_buffer_batches_buffer_created (buffer_name, created_at);"
       ]
     },

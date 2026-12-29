@@ -39,7 +39,7 @@ import (
 func Jobs(rt *kitexx.Runtime) []jobx.Job {
 	_ = rt
 	_ = time.Minute
-	return []jobx.Job{
+	jobs := []jobx.Job{
 		// {
 		// 	Name:        "reconcile-bets",
 		// 	Schedule:    "*/5 * * * *",
@@ -48,6 +48,10 @@ func Jobs(rt *kitexx.Runtime) []jobx.Job {
 		// 	Run:         func(ctx context.Context) error { return reconcile.Run(ctx, r) },
 		// },
 	}
+	// Permission audit and ledger reconciliation, both disabled by default.
+	//
+	// 权限巡检和账本对账，默认均未启用。
+	return append(jobs, auditJobs(rt)...)
 }
 
 var _ = context.Background

@@ -1,0 +1,97 @@
+# Managed by devkit. Put service-specific overrides in deploy/environments/<env>.yaml.
+#
+# 本文件由 devkit 维护。服务自己的覆盖配置写在 deploy/environments/<env>.yaml。
+service:
+  name: {{.Service}}
+  port: {{.Port}}
+  metricsPort: 9091
+
+environment: prod
+replicaCount: 2
+
+image:
+  repository: ""
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Create these ConfigMap and Secrets in the target namespace beforehand.
+#
+# 请提前在目标命名空间创建这些 ConfigMap 和 Secret。
+configMap: {{.Service}}-env
+secret: {{.Service}}-env
+
+deployMode: argocd
+
+migration:
+  enabled: true
+  # Loaded after the service Secret; its values override keys with the same name.
+  # Empty uses only the service Secret. A separate migration account is recommended.
+  #
+  # 在服务 Secret 之后加载，同名键以此 Secret 中的值为准。
+  # 留空时只使用服务自己的 Secret。建议使用独立的迁移账号。
+  secret: ""
+  activeDeadlineSeconds: 1800
+
+verify:
+  # Optional HTTP Host header for verification requests, such as a tenant domain.
+  # Empty uses the host of the verification URL.
+  #
+  # 可选：验证请求使用的 HTTP Host 请求头，例如租户域名。
+  # 留空时使用验证 URL 中的主机名。
+  host: ""
+  activeDeadlineSeconds: 600
+  backoffLimit: 2
+
+# Output of <service> --list-jobs. The delivery pipeline fills this list.
+#
+# <service> --list-jobs 的输出。交付流水线会填入此列表。
+jobs: []
+cronjobs:
+  suspend: false
+
+serviceType: ClusterIP
+
+serviceIdentity:
+  enabled: false
+  dir: /var/run/secrets/shop
+  audience: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+jobResources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+terminationGracePeriodSeconds: 60
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tlsSecret: ""
+
+networkPolicy:
+  enabled: false
+  ingress: []
+  egress: []
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1

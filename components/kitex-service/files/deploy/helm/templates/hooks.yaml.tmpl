@@ -1,0 +1,39 @@
+{{"{{"}}- if .Values.migration.enabled {{"}}"}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{"{{"}} printf "%s-migrate" .Values.service.name | quote {{"}}"}}
+  labels:
+{{"{{"}} include "devkit.labels" . | indent 4 {{"}}"}}
+  annotations:
+{{"{{"}} include "devkit.hook" (dict "root" . "argo" "PreSync" "helm" "pre-install,pre-upgrade" "wave" "-5") | indent 4 {{"}}"}}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{"{{"}} int .Values.migration.activeDeadlineSeconds {{"}}"}}
+  template:
+    metadata:
+      labels:
+{{"{{"}} include "devkit.labels" . | indent 8 {{"}}"}}
+        app.kubernetes.io/component: migrate
+    spec:
+{{"{{"}} include "devkit.podSpec" (dict "root" . "container" "migrate" "kind" "migrate" "restartPolicy" "Never" "args" (list "--migrate" "--migrate-dir=/app/migrations")) | indent 6 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{"{{"}} printf "%s-verify" .Values.service.name | quote {{"}}"}}
+  labels:
+{{"{{"}} include "devkit.labels" . | indent 4 {{"}}"}}
+  annotations:
+{{"{{"}} include "devkit.hook" (dict "root" . "argo" "PostSync" "helm" "post-install,post-upgrade" "wave" "5") | indent 4 {{"}}"}}
+spec:
+  backoffLimit: {{"{{"}} int .Values.verify.backoffLimit {{"}}"}}
+  activeDeadlineSeconds: {{"{{"}} int .Values.verify.activeDeadlineSeconds {{"}}"}}
+  template:
+    metadata:
+      labels:
+{{"{{"}} include "devkit.labels" . | indent 8 {{"}}"}}
+        app.kubernetes.io/component: verify
+    spec:
+{{"{{"}} include "devkit.podSpec" (dict "root" . "container" "verify" "kind" "verify" "restartPolicy" "Never" "args" (list "--verify")) | indent 6 {{"}}"}}

@@ -1,0 +1,20 @@
+# Helm overrides for dev. This file is yours; devkit creates it once.
+# The delivery pipeline sets the image, the environment and the jobs.
+#
+# dev 环境的 Helm 覆盖配置。本文件归你所有，devkit 只创建一次。
+# 交付流水线会设置镜像、环境和定时任务。
+replicaCount: 1
+
+configMap: {{.Service}}-env
+secret: {{.Service}}-env
+
+migration:
+  # Separate Secret for database migrations. Empty uses the service Secret.
+  #
+  # 数据库迁移使用的独立 Secret。留空时使用服务自己的 Secret。
+  secret: ""
+
+serviceIdentity:
+  enabled: false
+  dir: /var/run/secrets/shop
+  audience: ""

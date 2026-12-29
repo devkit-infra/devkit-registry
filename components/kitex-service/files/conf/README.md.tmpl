@@ -907,6 +907,150 @@ Use the same image as the release being deployed. The Jobs do not retry
 automatically (`backoffLimit: 0`), because a failed migration needs inspection.
 Keep the existing PostSync `--verify` Job after the rollout.
 
+## Optional delivery pipeline and Kubernetes deployment
+
+`deploy/gitlab-delivery.yml` is disabled by default. Set the GitLab CI/CD variable
+`DELIVERY_ENABLED=true` to include it in `.gitlab-ci.yml`. The delivery pipeline
+then replaces the default `build` and `test` jobs. Remove the variable or set it
+to `false` to return to the default pipeline. You can also select
+`deploy/gitlab-delivery.yml` directly as the project's CI/CD configuration file.
+
+The pipeline fetches the exact contract commit in `idl.lock`, runs `make gen`,
+`GOWORK=off go build`, `make lint`, `TESTX_REQUIRE_MYSQL=1 go test -race` with
+MySQL and Valkey services, and `govulncheck`. BuildKit then builds and pushes an
+independent image with `BINARY_FROM=build`. The next job runs `--list-jobs` and
+renders CronJobs, a Helm chart and plain Kubernetes manifests into
+`output/delivery/`. Images are deployed by digest.
+
+Only protected default-branch and tag pipelines build images and can deploy.
+The deployment job is manual. Each pipeline targets one environment, selected
+by `DELIVERY_ENV` (default `prod`).
+
+### Prepare the cluster
+
+1. Create the namespace `<service>-<env>` and the ServiceAccount named
+   `<service>`. Pre-deploy migration hooks run before the chart's normal
+   resources, so the ServiceAccount must exist before the first deployment.
+   Give a pre-created ServiceAccount the Helm ownership metadata below if the
+   chart is to manage it:
+
+   ```yaml
+   apiVersion: v1
+   kind: ServiceAccount
+   metadata:
+     name: {{.Service}}
+     namespace: {{.Service}}-prod
+     labels:
+       app.kubernetes.io/managed-by: Helm
+     annotations:
+       meta.helm.sh/release-name: {{.Service}}
+       meta.helm.sh/release-namespace: {{.Service}}-prod
+   automountServiceAccountToken: false
+   ```
+
+2. Create the ConfigMap and Secret named `<service>-env` in that namespace.
+   Change `configMap`, `secret` and `migration.secret` in
+   `deploy/environments/<env>.yaml` if needed. These environment files belong to
+   the service and are not rewritten by `devkit update`.
+   Migration Jobs load the service's `secret` first and then `migration.secret`,
+   so the migration Secret overrides only the keys it defines.
+   The RPC service's chart does not set `VERIFY_BASE_URL`, because this service
+   does not serve HTTP `/ping`. Its `--verify` runs the other enabled checks.
+3. If service identity is enabled, set `serviceIdentity.enabled`, `dir` and
+   `audience` in the environment file. The chart mounts the projected tokens.
+   The ServiceAccount needs permission to read the cluster's JWKS endpoint
+   `/openid/v1/jwks`.
+
+### Deployment modes
+
+`DELIVERY_MODE=argocd` is the default. Create an initialized deployment
+repository and an Argo CD Application from `deploy/argocd-application.yaml`.
+The pipeline copies the chart and release values to
+`<service>/<env>` in that repository, requests an Argo CD sync of that exact
+commit with pruning, and waits until the sync succeeds and the application is
+healthy. Argo CD runs `--migrate` as PreSync and `--verify` as PostSync.
+Pruning removes CronJobs whose jobs were disabled or deleted.
+
+`DELIVERY_MODE=helm` runs `helm upgrade --install --wait --wait-for-jobs`
+against the cluster in `KUBECONFIG`. The same chart uses Helm pre-install and
+pre-upgrade hooks for migration and post-install and post-upgrade hooks for
+verification. Do not use both modes for the same deployment.
+
+| Variable | Meaning |
+|----------|---------|
+| `DELIVERY_ENABLED` | `true` enables the pipeline; disabled by default |
+| `DELIVERY_ENV` | `dev`, `uat` or `prod`; default `prod` |
+| `DELIVERY_MODE` | `argocd` (default) or `helm` |
+| `DELIVERY_NAMESPACE` | default `<service>-<env>` |
+| `DELIVERY_MIGRATE` | `auto` (default) enables migration when `migrations/*.up.sql` exists; `true` or `false` overrides it |
+| `DELIVERY_IMAGE` | image repository; default `CI_REGISTRY_IMAGE` |
+| `DELIVERY_REGISTRY_USER`, `DELIVERY_REGISTRY_PASSWORD` | credentials for another registry; default GitLab registry credentials |
+| `DELIVERY_PLATFORM` | optional BuildKit platform, for example `linux/amd64` |
+| `BUILDKIT_HOST` | optional remote BuildKit address; otherwise the job starts rootless BuildKit itself |
+| `DELIVERY_GITOPS_REPO` | HTTPS URL of the deployment repository, without credentials |
+| `DELIVERY_GITOPS_BRANCH` | default `main` |
+| `DELIVERY_GITOPS_PATH` | default `<service>/<env>` |
+| `DELIVERY_GITOPS_TOKEN` | token allowed to push to the deployment repository |
+| `DELIVERY_GITOPS_USER` | default `oauth2` |
+| `ARGOCD_SERVER` | HTTPS URL of Argo CD |
+| `ARGOCD_AUTH_TOKEN` | Argo CD token allowed to get and sync the application |
+| `ARGOCD_APP` | default `<service>-<env>` |
+| `ARGOCD_APP_NAMESPACE`, `ARGOCD_PROJECT` | optional Argo CD application namespace and project |
+| `ARGOCD_CA_FILE` | optional path to a CA certificate for Argo CD |
+| `DELIVERY_TIMEOUT` | time to wait for Argo CD; default `45m` |
+| `DELIVERY_ALLOW_OLDER` | `true` allows an older pipeline to overwrite a newer GitOps deployment |
+| `KUBECONFIG` | GitLab file variable for `DELIVERY_MODE=helm` |
+
+Store tokens as protected, masked variables. The BuildKit runner needs the
+permissions required by rootless BuildKit (user namespaces and suitable
+seccomp/AppArmor settings), or access to a remote BuildKit daemon. The rootless
+BuildKit user must be able to write to the job's working directory.
+
+The chart requires Kubernetes 1.27 or later. CronJob schedules are UTC.
+To render plain Kubernetes manifests manually, use Helm 3:
+
+```sh
+helm template {{.Service}} deploy/helm \
+  -f deploy/environments/prod.yaml \
+  -f output/delivery/chart/values-release.yaml > kubernetes.yaml
+```
+
+The `delivery-jobs` artifact already contains `output/delivery/kubernetes.yaml`
+and `output/delivery/cronjobs.yaml`.
+
+This pipeline has been checked locally with rendered configuration, Helm and
+containers. It has **not been run on a real GitLab instance, a real Kubernetes
+cluster or a real Argo CD instance**.
+
+## Permission audit and ledger reconciliation jobs
+
+`app/audit_jobs.go` defines `permission-audit` and `ledger-reconcile`. Both are
+disabled by default and are omitted from `--list-jobs` until enabled.
+
+- Permission audit: enable MySQL, replace the target tables with existing tables
+  of other services, and set `permissionAuditEnabled` to `true`. The job uses
+  `rt.DB`, the service's own primary connection. If `rt.ReadDB` is an independent
+  read replica, the same job also audits it, even when the primary audit fails.
+  When `rt.ReadDB` is the primary, the connection is audited only once.
+  Only MySQL errors 1044, 1142
+  and 1143 count as success. A successful read, a missing table or database
+  reported by MySQL, and network or other errors fail the job. MySQL itself
+  returns a permission error for a nonexistent table when the account has no
+  access to that database.
+- Ledger reconciliation: connect the `Ledger` and `External` callbacks and set
+  `ledgerReconcileEnabled` to `true`. The default window is the previous
+  complete UTC day. Amounts are integers in the smallest currency unit.
+  The optional `Accounts` callback compares account balances with ledger sums.
+  Discrepancies call `Alert` and fail the job. The example alert writes an error
+  log; connect it to your alerting system.
+  Entries without an ID or currency are reported as invalid and excluded from
+  matching; they still alert and fail the job.
+  `readAccountSnapshot` in `app/audit_jobs.go` shows how to read balances and
+  ledger sums through `rt.ReadDB` in one read-only `REPEATABLE READ` transaction.
+  Adapt its tables and assign it to `Accounts` to use it.
+
+Both jobs are read-only. Enable Redis to lock overlapping runs across processes.
+
 ## Your own settings
 
 Add a section to the YAML and a field to `Config` in **`app/app.go`**. That

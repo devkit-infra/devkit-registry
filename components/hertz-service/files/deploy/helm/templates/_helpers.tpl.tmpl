@@ -1,0 +1,198 @@
+{{"{{"}}- define "devkit.name" -{{"}}"}}
+{{"{{"}}- .Values.service.name | quote -{{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+
+{{"{{"}}- define "devkit.labels" -{{"}}"}}
+app.kubernetes.io/name: {{"{{"}} .Values.service.name | trunc 63 | trimSuffix "-" | quote {{"}}"}}
+app.kubernetes.io/managed-by: {{"{{"}} .Release.Service | quote {{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+
+{{"{{"}}- define "devkit.image" -{{"}}"}}
+{{"{{"}}- $image := .Values.image -{{"}}"}}
+{{"{{"}}- if not $image.repository -{{"}}"}}
+{{"{{"}}- fail "image.repository is required" -{{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+{{"{{"}}- if $image.digest -{{"}}"}}
+{{"{{"}} printf "%s@%s" $image.repository $image.digest | quote {{"}}"}}
+{{"{{"}}- else if $image.tag -{{"}}"}}
+{{"{{"}} printf "%s:%v" $image.repository $image.tag | quote {{"}}"}}
+{{"{{"}}- else -{{"}}"}}
+{{"{{"}}- fail "image.digest or image.tag is required" -{{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+
+{{"{{"}}- define "devkit.podSpec" -{{"}}"}}
+{{"{{"}}- $root := .root -{{"}}"}}
+{{"{{"}}- $v := $root.Values -{{"}}"}}
+serviceAccountName: {{"{{"}} $v.service.name | quote {{"}}"}}
+automountServiceAccountToken: false
+restartPolicy: {{"{{"}} .restartPolicy {{"}}"}}
+terminationGracePeriodSeconds: {{"{{"}} $v.terminationGracePeriodSeconds {{"}}"}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+{{"{{"}}- with $v.image.pullSecrets {{"}}"}}
+imagePullSecrets:
+{{"{{"}}- toYaml . | nindent 2 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+containers:
+  - name: {{"{{"}} .container {{"}}"}}
+    image: {{"{{"}} include "devkit.image" $root {{"}}"}}
+    imagePullPolicy: {{"{{"}} $v.image.pullPolicy | quote {{"}}"}}
+{{"{{"}}- with .args {{"}}"}}
+    args: {{"{{"}} toJson . {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- if eq .kind "server" {{"}}"}}
+    ports:
+      - name: service
+        containerPort: {{"{{"}} int $v.service.port {{"}}"}}
+      - name: metrics
+        containerPort: {{"{{"}} int $v.service.metricsPort {{"}}"}}
+    startupProbe:
+      httpGet:
+        path: /readyz
+        port: metrics
+      periodSeconds: 5
+      timeoutSeconds: 2
+      failureThreshold: 60
+    livenessProbe:
+      httpGet:
+        path: /healthz
+        port: metrics
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    readinessProbe:
+      httpGet:
+        path: /readyz
+        port: metrics
+      periodSeconds: 2
+      timeoutSeconds: 2
+      failureThreshold: 1
+{{"{{"}}- end {{"}}"}}
+    envFrom:
+{{"{{"}}- with $v.configMap {{"}}"}}
+      - configMapRef:
+          name: {{"{{"}} . | quote {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.secret {{"}}"}}
+      - secretRef:
+          name: {{"{{"}} . | quote {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- if and (eq .kind "migrate") $v.migration.secret {{"}}"}}
+      - secretRef:
+          name: {{"{{"}} $v.migration.secret | quote {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+    env:
+      - name: APP_ENV
+        value: {{"{{"}} $v.environment | quote {{"}}"}}
+      - name: ZLOG_ENV
+        value: {{"{{"}} $v.environment | quote {{"}}"}}
+      - name: APP_VERSION
+        value: {{"{{"}} $v.image.tag | default $v.image.digest | quote {{"}}"}}
+      - name: POD_NAMESPACE
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.namespace
+      - name: ADVERTISE_ADDR
+        valueFrom:
+          fieldRef:
+            fieldPath: status.podIP
+      - name: VERIFY_BASE_URL
+        value: {{"{{"}} printf "http://%s:%v" $v.service.name $v.service.port | quote {{"}}"}}
+{{"{{"}}- with (index $v "verify") {{"}}"}}
+{{"{{"}}- with (index . "host") {{"}}"}}
+      - name: VERIFY_HOST
+        value: {{"{{"}} . | quote {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- if eq .kind "migrate" {{"}}"}}
+      - name: MIGRATION_EXECUTOR
+        value: {{"{{"}} printf "%s/%s" $v.deployMode $v.service.name | quote {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- if $v.serviceIdentity.enabled {{"}}"}}
+      - name: SERVICE_IDENTITY_DIR
+        value: {{"{{"}} $v.serviceIdentity.dir | quote {{"}}"}}
+      - name: SERVICE_IDENTITY_AUDIENCE
+        value: {{"{{"}} required "serviceIdentity.audience is required" $v.serviceIdentity.audience | quote {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.extraEnv {{"}}"}}
+{{"{{"}}- toYaml . | nindent 6 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+{{"{{"}}- if eq .kind "server" {{"}}"}}
+{{"{{"}}- toYaml $v.resources | nindent 6 {{"}}"}}
+{{"{{"}}- else {{"}}"}}
+{{"{{"}}- toYaml $v.jobResources | nindent 6 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+    volumeMounts:
+      - name: tmp
+        mountPath: /tmp
+{{"{{"}}- if $v.serviceIdentity.enabled {{"}}"}}
+      - name: service-identity
+        mountPath: {{"{{"}} $v.serviceIdentity.dir | quote {{"}}"}}
+        readOnly: true
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.extraVolumeMounts {{"}}"}}
+{{"{{"}}- toYaml . | nindent 6 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+volumes:
+  - name: tmp
+    emptyDir: {}
+{{"{{"}}- if $v.serviceIdentity.enabled {{"}}"}}
+  - name: service-identity
+    projected:
+      sources:
+        - serviceAccountToken:
+            path: rpc-token
+            audience: {{"{{"}} $v.serviceIdentity.audience | quote {{"}}"}}
+            expirationSeconds: 3600
+        - serviceAccountToken:
+            path: api-token
+            expirationSeconds: 3600
+        - configMap:
+            name: kube-root-ca.crt
+            items:
+              - key: ca.crt
+                path: ca.crt
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.extraVolumes {{"}}"}}
+{{"{{"}}- toYaml . | nindent 2 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.nodeSelector {{"}}"}}
+nodeSelector:
+{{"{{"}}- toYaml . | nindent 2 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.tolerations {{"}}"}}
+tolerations:
+{{"{{"}}- toYaml . | nindent 2 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- with $v.affinity {{"}}"}}
+affinity:
+{{"{{"}}- toYaml . | nindent 2 {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+
+{{"{{"}}- define "devkit.hook" -{{"}}"}}
+{{"{{"}}- $v := .root.Values -{{"}}"}}
+{{"{{"}}- if eq $v.deployMode "argocd" -{{"}}"}}
+argocd.argoproj.io/hook: {{"{{"}} .argo {{"}}"}}
+argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+argocd.argoproj.io/sync-wave: {{"{{"}} .wave | quote {{"}}"}}
+{{"{{"}}- else if eq $v.deployMode "helm" -{{"}}"}}
+helm.sh/hook: {{"{{"}} .helm {{"}}"}}
+helm.sh/hook-weight: {{"{{"}} .wave | quote {{"}}"}}
+helm.sh/hook-delete-policy: before-hook-creation
+{{"{{"}}- else -{{"}}"}}
+{{"{{"}}- fail "deployMode must be argocd or helm" -{{"}}"}}
+{{"{{"}}- end -{{"}}"}}
+{{"{{"}}- end -{{"}}"}}

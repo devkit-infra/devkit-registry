@@ -1,0 +1,32 @@
+{{"{{"}}- range .Values.jobs {{"}}"}}
+{{"{{"}}- $name := printf "%s-%s" $.Values.service.name .name {{"}}"}}
+{{"{{"}}- if gt (len $name) 52 {{"}}"}}
+{{"{{"}}- $name = printf "%s-%s" ($name | trunc 43 | trimSuffix "-") (sha256sum $name | trunc 8) {{"}}"}}
+{{"{{"}}- end {{"}}"}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{"{{"}} $name | quote {{"}}"}}
+  labels:
+{{"{{"}} include "devkit.labels" $ | indent 4 {{"}}"}}
+spec:
+  schedule: {{"{{"}} .schedule | quote {{"}}"}}
+  timeZone: Etc/UTC
+  suspend: {{"{{"}} $.Values.cronjobs.suspend {{"}}"}}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{"{{"}} add (int .timeout_seconds) 60 {{"}}"}}
+      template:
+        metadata:
+          labels:
+{{"{{"}} include "devkit.labels" $ | indent 12 {{"}}"}}
+            app.kubernetes.io/component: cronjob
+        spec:
+{{"{{"}} include "devkit.podSpec" (dict "root" $ "container" "job" "kind" "cronjob" "restartPolicy" "Never" "args" (list (printf "--job=%s" .name))) | indent 10 {{"}}"}}
+{{"{{"}}- end {{"}}"}}

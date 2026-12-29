@@ -70,6 +70,7 @@ scripts/e2e.sh                            # what CI's e2e job runs; about three 
 DEVKIT=../devkit/bin/devkit scripts/e2e.sh   # with a devkit that is not released yet
 KEEP=1 scripts/e2e.sh                     # leave the generated project behind for a look
 scripts/test_dockerfile.sh                # the image of both templates (needs docker)
+python3 scripts/test_delivery.py          # optional delivery pipeline and Helm chart (needs Helm 3 and PyYAML)
 ```
 
 `scripts/e2e.sh` is a new employee's first days on a machine that has git and Go and nothing else,

@@ -1,0 +1,215 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"{{.CommonModule}}/jobx"
+	"{{.CommonModule}}/kitexx"
+	"{{.CommonModule}}/zlog"
+)
+
+// Enable each job here after configuring it. Disabled jobs are not returned
+// by --list-jobs, so the deployment creates no CronJob for them.
+// This file is yours; devkit creates it once.
+//
+// 配置完成后在这里启用各个任务。未启用的任务不会出现在 --list-jobs 中，
+// 因此部署不会为它们创建 CronJob。
+// 本文件归你所有，devkit 只创建一次。
+const (
+	permissionAuditEnabled = false
+	ledgerReconcileEnabled = false
+)
+
+func auditJobs(rt *kitexx.Runtime) []jobx.Job {
+	var jobs []jobx.Job
+	if permissionAuditEnabled {
+		audit := jobx.PermissionAudit{
+			// Use the primary connection and the service's own credentials.
+			//
+			// 使用主库连接和服务自己的数据库凭据。
+			DB: func(context.Context) (*sql.DB, error) {
+				if rt == nil || rt.DB == nil {
+					return nil, errors.New("permission audit needs mysql.enabled: true")
+				}
+				return rt.DB.DB()
+			},
+			// Replace with existing tables owned by other services.
+			//
+			// 替换为其他服务实际拥有的数据表。
+			Targets: []jobx.DatabaseTable{
+				{Database: "shop_other", Table: "items"},
+			},
+			Alert: func(ctx context.Context, err error) error {
+				zlog.Ctx(ctx).Error("cross-database permission audit failed", zlog.Err(err))
+				return nil
+			},
+		}
+		job := audit.Job()
+		runPrimary := job.Run
+		// Resolve connections when the job runs: --list-jobs uses an empty Runtime.
+		//
+		// 在任务运行时确定数据库连接：--list-jobs 使用空的 Runtime。
+		job.Run = func(ctx context.Context) error {
+			primaryErr := runPrimary(ctx)
+			if rt == nil || rt.DB == nil || rt.ReadDB == nil || rt.ReadDB == rt.DB {
+				return primaryErr
+			}
+			primaryDB, primaryDBErr := rt.DB.DB()
+			readDB, readDBErr := rt.ReadDB.DB()
+			if primaryDBErr == nil && readDBErr == nil && primaryDB == readDB {
+				return primaryErr
+			}
+			replica := audit
+			replica.DB = func(context.Context) (*sql.DB, error) {
+				return readDB, readDBErr
+			}
+			if audit.Alert != nil {
+				replica.Alert = func(ctx context.Context, err error) error {
+					return audit.Alert(ctx, fmt.Errorf("read replica: %w", err))
+				}
+			}
+			if err := replica.Run(ctx); err != nil {
+				return errors.Join(primaryErr, fmt.Errorf("read replica: %w", err))
+			}
+			return primaryErr
+		}
+		jobs = append(jobs, job)
+	}
+	if ledgerReconcileEnabled {
+		jobs = append(jobs, jobx.Reconciliation{
+			// The default window is the previous complete UTC day.
+			// Connect Ledger to the business database and External to the
+			// billing provider. Both must return every entry in [From, To).
+			//
+			// 默认核对上一个完整的 UTC 日。
+			// 将 Ledger 连接到业务数据库，将 External 连接到账单提供方。
+			// 两者都必须返回 [From, To) 区间内的全部记录。
+			//
+			//	Ledger: func(ctx context.Context, w jobx.ReconciliationWindow) ([]jobx.LedgerEntry, error) {
+			//	    rows, err := rt.DB.WithContext(ctx).Raw(
+			//	        "SELECT transaction_id, amount, currency FROM ledger WHERE created_at >= ? AND created_at < ?",
+			//	        w.From, w.To).Rows()
+			//	    ...
+			//	},
+			Ledger: func(ctx context.Context, w jobx.ReconciliationWindow) ([]jobx.LedgerEntry, error) {
+				return nil, errors.New("ledger reconciliation: connect Ledger in app/audit_jobs.go")
+			},
+			External: func(ctx context.Context, w jobx.ReconciliationWindow) ([]jobx.LedgerEntry, error) {
+				return nil, errors.New("ledger reconciliation: connect External in app/audit_jobs.go")
+			},
+			// Optional: Accounts checks stored balances against ledger sums.
+			// With dynamic tenants, collect the data of every tenant with
+			// kitexx.ForEachTenant and make IDs unique across tenants.
+			//
+			// 可选：Accounts 核对账户余额与流水汇总。
+			// 使用动态租户时，通过 kitexx.ForEachTenant 收集所有租户的数据，
+			// 并确保 ID 在不同租户之间唯一。
+			//
+			// After adapting the tables below, enable the snapshot example:
+			//
+			//   Accounts: func(ctx context.Context) ([]jobx.AccountBalance, error) {
+			//       return readAccountSnapshot(ctx, rt)
+			//   },
+			//
+			// 调整下方示例中的数据表后，可按上面的方式启用 Accounts。
+			Alert: func(ctx context.Context, report jobx.ReconciliationReport) error {
+				zlog.Ctx(ctx).Error("ledger reconciliation found discrepancies",
+					zlog.Int("discrepancies", len(report.Discrepancies)),
+					zlog.Str("from", report.Window.From.Format(time.RFC3339)),
+					zlog.Str("to", report.Window.To.Format(time.RFC3339)))
+				// Send report to your alerting system here and return its error.
+				//
+				// 在这里将 report 发送到告警系统，并返回发送错误。
+				return nil
+			},
+		}.Job())
+	}
+	return jobs
+}
+
+// readAccountSnapshot reads balances and ledger sums from one consistent
+// snapshot. Adapt the tables and columns to the service. Both tables must use
+// InnoDB. With dynamic tenants, add a tenant_id condition to both queries and
+// collect each tenant separately with kitexx.ForEachTenant.
+//
+// readAccountSnapshot 在同一个一致性快照中读取余额和流水汇总。
+// 请按服务调整数据表和字段，两张表都必须使用 InnoDB。
+// 使用动态租户时，为两条查询添加 tenant_id 条件，
+// 并通过 kitexx.ForEachTenant 分别收集每个租户的数据。
+//
+//lint:ignore U1000 Optional example; remove this directive and the nolint directive below when enabling Accounts.
+//nolint:unused // Optional example; remove these directives when enabling Accounts.
+func readAccountSnapshot(ctx context.Context, rt *kitexx.Runtime) ([]jobx.AccountBalance, error) {
+	if rt == nil || rt.ReadDB == nil {
+		return nil, errors.New("ledger reconciliation needs mysql.enabled: true")
+	}
+	db, err := rt.ReadDB.DB()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelRepeatableRead,
+		ReadOnly:  true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var accounts []jobx.AccountBalance
+	rows, err := tx.QueryContext(ctx,
+		"SELECT id, currency, balance, opening_balance FROM accounts ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a jobx.AccountBalance
+		if err := rows.Scan(&a.AccountID, &a.Currency, &a.Balance, &a.LedgerAmount); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	type accountKey struct {
+		id, currency string
+	}
+	sums := make(map[accountKey]int64)
+	ledger, err := tx.QueryContext(ctx,
+		"SELECT account_id, currency, CAST(SUM(amount) AS SIGNED) FROM ledger GROUP BY account_id, currency")
+	if err != nil {
+		return nil, err
+	}
+	defer ledger.Close()
+	for ledger.Next() {
+		var key accountKey
+		var sum int64
+		if err := ledger.Scan(&key.id, &key.currency, &sum); err != nil {
+			return nil, err
+		}
+		sums[key] = sum
+	}
+	if err := ledger.Err(); err != nil {
+		return nil, err
+	}
+	if err := ledger.Close(); err != nil {
+		return nil, err
+	}
+	for i := range accounts {
+		accounts[i].LedgerAmount += sums[accountKey{id: accounts[i].AccountID, currency: accounts[i].Currency}]
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return accounts, nil
+}

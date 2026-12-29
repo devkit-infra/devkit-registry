@@ -32,7 +32,7 @@ func git(args ...string) ([]byte, error) {
 }
 
 func fail(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "check-local-replace: "+format+"\n", args...)
+	fmt.Fprintf(os.Stderr, "check-local-replace: "+format+"\n", args...) //devkit:lint-ignore use-zlog -- standalone CI command output
 	os.Exit(1)
 }
 
@@ -59,13 +59,13 @@ func main() {
 		}
 		content, err := git("show", "HEAD:"+name)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "check-local-replace: cannot read committed %s: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "check-local-replace: cannot read committed %s: %v\n", name, err) //devkit:lint-ignore use-zlog -- standalone CI command output
 			status = 1
 			continue
 		}
 		file := filepath.Join(tmp, "go.mod")
 		if err := os.WriteFile(file, content, 0o600); err != nil {
-			fmt.Fprintln(os.Stderr, "check-local-replace:", err)
+			fmt.Fprintln(os.Stderr, "check-local-replace:", err) //devkit:lint-ignore use-zlog -- standalone CI command output
 			status = 1
 			continue
 		}
@@ -75,7 +75,7 @@ func main() {
 		cmd.Stderr = os.Stderr
 		out, err := cmd.Output()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "check-local-replace: cannot parse committed %s: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "check-local-replace: cannot parse committed %s: %v\n", name, err) //devkit:lint-ignore use-zlog -- standalone CI command output
 			status = 1
 			continue
 		}
@@ -86,7 +86,7 @@ func main() {
 			}
 		}
 		if err := json.Unmarshal(out, &parsed); err != nil {
-			fmt.Fprintf(os.Stderr, "check-local-replace: cannot parse %s: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "check-local-replace: cannot parse %s: %v\n", name, err) //devkit:lint-ignore use-zlog -- standalone CI command output
 			status = 1
 			continue
 		}
@@ -96,17 +96,17 @@ func main() {
 			// relative or absolute.
 			if r.New.Version == "" || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../") ||
 				strings.HasPrefix(p, "/") || strings.HasPrefix(p, `.\`) || strings.HasPrefix(p, `..\`) {
-				fmt.Fprintf(os.Stderr, "%s: local replace %s => %s is not allowed in a commit\n", name, r.Old.Path, p)
+				fmt.Fprintf(os.Stderr, "%s: local replace %s => %s is not allowed in a commit\n", name, r.Old.Path, p) //devkit:lint-ignore use-zlog -- standalone CI command output
 				status = 1
 			}
 		}
 	}
 	if !found {
-		fmt.Fprintln(os.Stderr, "check-local-replace: no committed go.mod at the service root")
+		fmt.Fprintln(os.Stderr, "check-local-replace: no committed go.mod at the service root") //devkit:lint-ignore use-zlog -- standalone CI command output
 		status = 1
 	}
 	if status != 0 {
-		fmt.Fprintln(os.Stderr, "Publish the shared library with a version tag and require that version in go.mod; use the project's go.work for local development.")
+		fmt.Fprintln(os.Stderr, "Publish the shared library with a version tag and require that version in go.mod; use the project's go.work for local development.") //devkit:lint-ignore use-zlog -- standalone CI command output
 	}
 	os.RemoveAll(tmp)
 	os.Exit(status)
